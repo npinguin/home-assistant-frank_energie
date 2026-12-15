@@ -306,88 +306,24 @@ async def test_diagnostics_redacts_sensitive_data() -> None:
         entry,
     )
 
-    assert diagnostics["entry"]["data"]["username"] == "**REDACTED**"
-    assert diagnostics["entry"]["data"]["password"] == "**REDACTED**"
-    assert diagnostics["entry"]["data"]["access_token"] == "**REDACTED**"
-    assert diagnostics["entry"]["data"]["accessToken"] == "**REDACTED**"
-    assert diagnostics["entry"]["data"]["auth_token"] == "**REDACTED**"
-    assert diagnostics["entry"]["data"]["site_reference"] == "**REDACTED**"
-    assert diagnostics["entry"]["data"]["site_title"] == "**REDACTED**"
-    assert diagnostics["entry"]["data"]["site_titles"] == "**REDACTED**"
-
-    assert diagnostics["data"]["email"] == "**REDACTED**"
-    assert diagnostics["data"]["ean"] == "**REDACTED**"
-    assert diagnostics["data"]["street"] == "**REDACTED**"
-    assert diagnostics["data"]["houseNumber"] == "**REDACTED**"
-    assert diagnostics["data"]["houseNumberAddition"] == "**REDACTED**"
-    assert diagnostics["data"]["addressFormatted"] == "**REDACTED**"
-    assert diagnostics["data"]["address_formatted"] == "**REDACTED**"
-    assert diagnostics["data"]["postalCode"] == "**REDACTED**"
-    assert diagnostics["data"]["postal_code"] == "**REDACTED**"
-    assert diagnostics["data"]["zipCode"] == "**REDACTED**"
-    assert diagnostics["data"]["city"] == "**REDACTED**"
-    assert diagnostics["data"]["deliveryAddress"] == "**REDACTED**"
-    assert diagnostics["data"]["delivery_address"] == "**REDACTED**"
-    assert diagnostics["data"]["connectionAddress"] == "**REDACTED**"
-    assert diagnostics["data"]["connection_address"] == "**REDACTED**"
-    assert diagnostics["data"]["user_sites"] == [
-        {
-            "addressFormatted": "**REDACTED**",
-            "address_formatted": "**REDACTED**",
-            "postal_code": "**REDACTED**",
-            "delivery_address": "**REDACTED**",
-            "connection_address": "**REDACTED**",
-            "active": True,
-        },
-    ]
-    assert diagnostics["data"]["latitude"] == "**REDACTED**"
-    assert diagnostics["data"]["longitude"] == "**REDACTED**"
-    assert diagnostics["data"]["vin"] == "**REDACTED**"
-    assert diagnostics["data"]["inverter_serial_numbers"] == "**REDACTED**"
-    assert diagnostics["data"]["jwt"] == "**REDACTED**"
-    assert diagnostics["data"]["secret"] == "**REDACTED**"
-    assert diagnostics["data"]["otp"] == "**REDACTED**"
-    assert diagnostics["data"]["macAddress"] == "**REDACTED**"
-    assert diagnostics["data"]["ip"] == "**REDACTED**"
-    assert diagnostics["data"]["contractReference"] == "**REDACTED**"
-    assert diagnostics["data"]["batterySerialNumber"] == "**REDACTED**"
-    assert diagnostics["data"]["deviceSerialNumber"] == "**REDACTED**"
-    assert diagnostics["data"]["productName"] == "**REDACTED**"
-    assert diagnostics["data"]["contractProductName"] == "**REDACTED**"
-    assert diagnostics["data"]["customer_number"] == "**REDACTED**"
-    assert diagnostics["data"]["customerNumber"] == "**REDACTED**"
-    assert diagnostics["data"]["mandateId"] == "**REDACTED**"
-    assert diagnostics["data"]["iban"] == "**REDACTED**"
-    assert diagnostics["data"]["IBAN"] == "**REDACTED**"
-    assert diagnostics["data"]["accountNumber"] == "**REDACTED**"
-    assert diagnostics["data"]["account_number"] == "**REDACTED**"
-
-    # Real provider dataclasses are serialized before recursive key redaction.
-    battery = diagnostics["data"]["smart_batteries"]["batteries"][0]
-    assert battery["id"] == "**REDACTED**"
-    assert battery["external_reference"] == "**REDACTED**"
-    assert battery["brand"] == "Test Battery"
-    assert battery["capacity"] == 10.0
-
-    pv_system = diagnostics["data"]["smart_pv_systems"]["systems"][0]
-    assert pv_system["id"] == "**REDACTED**"
-    assert pv_system["connection_ean"] == "**REDACTED**"
-    assert pv_system["external_reference"] == "**REDACTED**"
-    assert pv_system["inverter_serial_numbers"] == "**REDACTED**"
-    assert pv_system["panel_groups"][0]["id"] == "**REDACTED**"
-    assert pv_system["brand"] == "Test PV"
-
-    feed_in = diagnostics["data"]["user_smart_feed_in"]
-    assert feed_in["user_id"] == "**REDACTED**"
-    assert feed_in["is_activated"] is True
-
-    provider_data = diagnostics["data"]["raw_provider_data"]
-    assert provider_data["connectionEAN"] == "**REDACTED**"
-    assert provider_data["externalReference"] == "**REDACTED**"
-    assert provider_data["userId"] == "**REDACTED**"
-    assert provider_data["status"] == "ACTIVE"
-
-    assert diagnostics["data"]["safe"] == "value"
+    assert diagnostics["entry"]["data"] == {
+        "configured": True,
+        "site_selected": True,
+    }
+    assert diagnostics["raw_provider_payloads"] == "omitted_for_privacy"
+    assert diagnostics["data"] == {}
+    # Arbitrary options and provider payloads must be entirely excluded.
+    assert "test@example.com" not in repr(diagnostics)
+    assert "user@example.com" not in repr(diagnostics)
+    assert "raw-provider-ref" not in repr(diagnostics)
+    assert "Main Street" not in repr(diagnostics)
+    assert "Test Battery" not in repr(diagnostics)
+    assert "Test PV" not in repr(diagnostics)
+    assert "site-reference-private-1" not in repr(diagnostics)
+    assert "feed-in-user-01" not in repr(diagnostics)
+    assert "871234567890123456" not in repr(diagnostics)
+    assert "token_camel" not in repr(diagnostics)
+    assert "top-secret" not in repr(diagnostics)
 
 
 @pytest.mark.asyncio
@@ -409,8 +345,12 @@ async def test_diagnostics_without_runtime_data() -> None:
     assert diagnostics["data"] == {}
     assert diagnostics["cached_prices"] is None
     assert diagnostics["battery_session_coordinators"] == 0
-    assert diagnostics["entry"]["data"]["site_title"] == "**REDACTED**"
-    assert diagnostics["entry"]["data"]["site_titles"] == "**REDACTED**"
+    assert diagnostics["entry"]["data"] == {
+        "configured": True,
+        "site_selected": False,
+    }
+    assert "12 Example Street" not in repr(diagnostics)
+    assert "private-site-reference" not in repr(diagnostics)
 
 
 @pytest.mark.asyncio
@@ -428,7 +368,7 @@ async def test_diagnostics_with_partial_coordinator_data() -> None:
     diagnostics = await async_get_config_entry_diagnostics(MagicMock(), entry)
 
     assert diagnostics["coordinator"]["country_code"] is None
-    assert diagnostics["data"] == {"safe": "value"}
+    assert diagnostics["data"] == {}
     assert diagnostics["cached_prices"] is None
 
 
@@ -457,6 +397,14 @@ async def test_diagnostics_coordinator_metadata() -> None:
 
     runtime_data = SimpleNamespace(
         coordinator=coordinator,
+        settings_coordinator=SimpleNamespace(
+            data={"delivery_site": SimpleNamespace(segments={"ELECTRICITY"})},
+            user_electricity_enabled=True,
+            user_gas_enabled=False,
+        ),
+        statistics_coordinator=SimpleNamespace(
+            data={"month_insights": object(), "month_insights_period": "2026-11"}
+        ),
         battery_session_coordinators=[object(), object()],
         smart_hvac_coordinator=None,
     )
@@ -495,3 +443,7 @@ async def test_diagnostics_coordinator_metadata() -> None:
     assert cleared_diagnostics["coordinator"]["has_cached_today"] is True
 
     assert diagnostics["battery_session_coordinators"] == 2
+    evidence = diagnostics["coordinator_evidence"]
+    assert evidence["settings"]["contracts"] == ["ELECTRICITY"]
+    assert evidence["statistics"]["month_insights_present"] is True
+    assert evidence["statistics"]["month_insights_period"] == "2026-11"
