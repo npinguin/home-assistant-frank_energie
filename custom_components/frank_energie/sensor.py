@@ -62,6 +62,7 @@ from .const import (
     ATTR_START_DATE,
     ATTR_TILL_TIME,
     ATTRIBUTION,
+    CONF_MONTHLY_FINANCE_ENABLED,
     BATTERY_MODE_STATES,
     BATTERY_STRATEGY_OPTIONS,
     DATA_BATTERIES,
@@ -76,6 +77,8 @@ from .const import (
     DATA_GAS,
     DATA_INVOICES,
     DATA_MONTH_INSIGHTS,
+    DATA_MONTH_INSIGHTS_CURRENT,
+    DATA_MONTH_INSIGHTS_PREVIOUS,
     DATA_MONTH_INSIGHTS_FETCHED_AT,
     DATA_MONTH_INSIGHTS_PERIOD,
     DATA_MONTH_SUMMARY,
@@ -138,6 +141,7 @@ from .helpers import (
     async_sync_contract_entities,
     known_site_contracts,
     price_date_window,
+    prices_covering_window,
     register_service_device,
     resolve_gas_unit,
     service_device_info,
@@ -148,6 +152,14 @@ from .device_inventory import (
     inventory_device_identifiers,
 )
 from .smart_hvac_sensor import async_setup_smart_hvac_sensors
+from .finance import (
+    MonthlyFinanceSnapshot,
+    finance_attributes,
+    finance_period_readiness,
+    finance_period_readiness_attributes,
+    finance_reading,
+    month_keys,
+)
 from .statistics import lowest_window
 
 _DataT = TypeVar("_DataT")
@@ -1862,6 +1874,171 @@ def _month_insights_descriptions() -> tuple[FrankEnergieEntityDescription, ...]:
     )
 
 
+_MONTHLY_FINANCE_METRICS: Final[dict[str, tuple[SensorDeviceClass, str]]] = {
+    "electricity_costs": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+    "electricity_kwh": (SensorDeviceClass.ENERGY, UnitOfEnergy.KILO_WATT_HOUR),
+    "gas_costs": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+    "gas_kwh": (SensorDeviceClass.ENERGY, UnitOfEnergy.KILO_WATT_HOUR),
+    "gas_m3": (SensorDeviceClass.GAS, UnitOfVolume.CUBIC_METERS),
+    "feed_in_costs": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+    "feed_in_kwh": (SensorDeviceClass.ENERGY, UnitOfEnergy.KILO_WATT_HOUR),
+    "actual_total": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+    "expected_to_reading": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+    "expected_total": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+    "expected_electricity": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+    "expected_gas": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+    "expected_fixed": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+    "expected_feed_in": (SensorDeviceClass.MONETARY, CURRENCY_EURO),
+}
+_MONTHLY_FINANCE_ACTUAL: Final[tuple[str, ...]] = (
+    "actual_total",
+    "expected_to_reading",
+    "electricity_costs",
+    "electricity_kwh",
+    "gas_costs",
+    "gas_kwh",
+    "gas_m3",
+    "feed_in_costs",
+    "feed_in_kwh",
+)
+
+
+def _finance_period_snapshot(
+    data: FrankEnergieData, key: str
+) -> MonthlyFinanceSnapshot | None:
+    """Do not relabel old values after calendar rollover or maintenance."""
+    snapshot = data.get(key)
+    today = dt_util.utcnow().astimezone(ZoneInfo(TIMEZONE_AMSTERDAM)).date()
+    current, previous = month_keys(today)
+    expected = current if key == DATA_MONTH_INSIGHTS_CURRENT else previous
+    if isinstance(snapshot, MonthlyFinanceSnapshot) and snapshot.month == expected:
+        return snapshot
+    return None
+
+
+def _monthly_finance_descriptions() -> tuple[FrankEnergieEntityDescription, ...]:
+    """Build stable per-period sensor keys for the user-enabled finance group."""
+    result: list[FrankEnergieEntityDescription] = []
+    for period, data_key, metrics in (
+        ("current", DATA_MONTH_INSIGHTS_CURRENT, tuple(_MONTHLY_FINANCE_METRICS)),
+        ("previous", DATA_MONTH_INSIGHTS_PREVIOUS, _MONTHLY_FINANCE_ACTUAL),
+    ):
+        for metric in metrics:
+            device_class, unit = _MONTHLY_FINANCE_METRICS[metric]
+            result.append(
+                FrankEnergieEntityDescription(
+                    key=f"finance_{period}_{metric}",
+                    translation_key=f"finance_{period}_{metric}",
+                    authenticated=True,
+                    service_name=SERVICE_NAME_COSTS,
+                    is_gas=metric.startswith("gas_"),
+                    device_class=device_class,
+                    native_unit_of_measurement=unit,
+                    # Windowed summaries reset and may be revised; not
+                    # TOTAL_INCREASING, no Recorder long-term statistic.
+                    suggested_display_precision=2,
+                    entity_registry_enabled_default=metric not in ("gas_kwh", "gas_m3"),
+                    value_fn=lambda data, k=data_key, m=metric: finance_reading(
+                        _finance_period_snapshot(data, k), m
+                    )[0],
+                    attr_fn=lambda data, k=data_key, m=metric: finance_attributes(
+                        _finance_period_snapshot(data, k), m
+                    ),
+                )
+            )
+        # A readable quality status remains even when money is missing.
+        # This is provider component coverage, NOT a complete home bill.
+        result.append(
+            FrankEnergieEntityDescription(
+                key=f"finance_{period}_readiness",
+                translation_key=f"finance_{period}_readiness",
+                authenticated=True,
+                service_name=SERVICE_NAME_COSTS,
+                device_class=SensorDeviceClass.ENUM,
+                options=[
+                    "not_published",
+                    "contract_unverified",
+                    "electricity_missing",
+                    "gas_missing",
+                    "provider_total_missing",
+                    "provider_components_present",
+                ],
+                value_fn=lambda data, k=data_key: finance_period_readiness(
+                    _finance_period_snapshot(data, k)
+                ),
+                attr_fn=lambda data, k=data_key: finance_period_readiness_attributes(
+                    _finance_period_snapshot(data, k)
+                ),
+            )
+        )
+    return tuple(result)
+
+
+FINANCE_SENSOR_TYPES = _monthly_finance_descriptions()
+
+
+def _tomorrow_gas_periods(
+    data: FrankEnergieData,
+) -> tuple[list[Price], datetime, datetime]:
+    """Return original continuous intervals for tomorrow's entire local day."""
+    tomorrow = dt_util.utcnow().astimezone(
+        ZoneInfo(TIMEZONE_AMSTERDAM)
+    ).date() + timedelta(days=1)
+    start, end = price_date_window(tomorrow)
+    return prices_covering_window(data.get(DATA_GAS), start, end), start, end
+
+
+def _tomorrow_gas_average(data: FrankEnergieData, field: str) -> float | None:
+    """Weight validated source rates by their actual overlap duration."""
+    periods, start, end = _tomorrow_gas_periods(data)
+    if not periods:
+        return None
+    weighted = 0.0
+    for price in periods:
+        amount = _monetary_amount(getattr(price, field, None))
+        if amount is None:
+            return None
+        seconds = (
+            min(price.date_till, end) - max(price.date_from, start)
+        ).total_seconds()
+        weighted += amount * seconds
+    return round(weighted / (end - start).total_seconds(), 6)
+
+
+def _tomorrow_gas_extreme(data: FrankEnergieData, *, maximum: bool) -> Price | None:
+    """Return a real extreme interval only after full-day source validation."""
+    periods, _, _ = _tomorrow_gas_periods(data)
+    if not periods or any(_monetary_amount(price.total) is None for price in periods):
+        return None
+    return (max if maximum else min)(periods, key=lambda price: price.total)
+
+
+def _tomorrow_gas_attributes(data: FrankEnergieData, field: str) -> dict[str, object]:
+    """Expose the real published intervals, even when the daily state is unavailable."""
+    series = data.get(DATA_GAS)
+    return (
+        {
+            "tomorrow_prices": series.asdict(
+                field, tomorrow_only=True, timezone=TIMEZONE_AMSTERDAM
+            )
+        }
+        if series is not None
+        else {}
+    )
+
+
+def _tomorrow_gas_extreme_attributes(
+    data: FrankEnergieData, *, maximum: bool
+) -> dict[str, object]:
+    """Return the matching extreme interval's actual timestamps."""
+    price = _tomorrow_gas_extreme(data, maximum=maximum)
+    return (
+        {ATTR_FROM_TIME: price.date_from, ATTR_TILL_TIME: price.date_till}
+        if price is not None
+        else {}
+    )
+
+
 _USER_PROPOSITION_TYPES = ("dynamic", "model")
 _USER_METER_TYPES = ("slm", "smr1", "smr3")
 
@@ -1872,6 +2049,31 @@ def _known_user_enum(value: object, options: tuple[str, ...]) -> str | None:
         return None
     normalized = value.strip().lower()
     return normalized if normalized in options else None
+
+
+def _user_meter_types(data: FrankEnergieData) -> dict[str, str]:
+    """Report each selected-site meter code independently."""
+    connections = getattr(data.get(DATA_USER), "connections", None) or []
+    result: dict[str, str] = {}
+    for connection in connections:
+        segment = connection.get("segment")
+        value = connection.get("meterType")
+        if isinstance(segment, str) and isinstance(value, str) and value.strip():
+            result[segment.lower()] = value.strip().lower()
+    return result
+
+
+def _primary_user_meter_type(data: FrankEnergieData) -> str | None:
+    """Prefer electricity, then gas, without changing the existing sensor ID."""
+    meter_types = _user_meter_types(data)
+    value = meter_types.get("electricity") or meter_types.get("gas")
+    if value is None:
+        # Legacy provider responses may omit the segment.
+        connections = getattr(data.get(DATA_USER), "connections", None) or []
+        value = next(
+            (c.get("meterType") for c in connections if c.get("meterType")), None
+        )
+    return _known_user_enum(value, _USER_METER_TYPES)
 
 
 SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
@@ -2594,20 +2796,8 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         service_name=SERVICE_NAME_GAS_PRICES,
-        value_fn=lambda data: (
-            data[DATA_GAS].tomorrow_average_price if data[DATA_GAS] else None
-        ),
-        # value_fn=lambda data: data[DATA_GAS].tomorrow_avg.total,
-        # if data[DATA_GAS].tomorrow_avg else None,
-        attr_fn=lambda data: (
-            {
-                "tomorrow_prices": data[DATA_GAS].asdict(
-                    "total", tomorrow_only=True, timezone=TIMEZONE_AMSTERDAM
-                )
-            }
-            if data[DATA_GAS]
-            else {}
-        ),
+        value_fn=partial(_tomorrow_gas_average, field="total"),
+        attr_fn=partial(_tomorrow_gas_attributes, field="total"),
     ),
     FrankEnergieEntityDescription(
         key="gas_tax_markup",
@@ -2766,20 +2956,8 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         service_name=SERVICE_NAME_GAS_PRICES,
-        value_fn=lambda data: (
-            data[DATA_GAS].tomorrow_prices_market
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_prices_market
-            else None
-        ),
-        attr_fn=lambda data: (
-            {
-                "tomorrow_prices": data[DATA_GAS].asdict(
-                    "market_price", tomorrow_only=True, timezone=TIMEZONE_AMSTERDAM
-                )
-            }
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_prices_market
-            else {}
-        ),
+        value_fn=partial(_tomorrow_gas_average, field="market_price"),
+        attr_fn=partial(_tomorrow_gas_attributes, field="market_price"),
     ),
     FrankEnergieEntityDescription(
         key="gas_tomorrow_avg_market_tax",
@@ -2789,20 +2967,8 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         service_name=SERVICE_NAME_GAS_PRICES,
-        value_fn=lambda data: (
-            data[DATA_GAS].tomorrow_prices_market_tax
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_prices_market_tax
-            else None
-        ),
-        attr_fn=lambda data: (
-            {
-                "tomorrow_prices": data[DATA_GAS].asdict(
-                    "market_price_tax", tomorrow_only=True, timezone=TIMEZONE_AMSTERDAM
-                )
-            }
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_prices_market_tax
-            else {}
-        ),
+        value_fn=partial(_tomorrow_gas_average, field="market_price_including_tax"),
+        attr_fn=partial(_tomorrow_gas_attributes, field="market_price_including_tax"),
     ),
     FrankEnergieEntityDescription(
         key="gas_tomorrow_avg_market_tax_markup",
@@ -2812,22 +2978,8 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         service_name=SERVICE_NAME_GAS_PRICES,
-        value_fn=lambda data: (
-            data[DATA_GAS].tomorrow_prices_market_tax_markup
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_prices_market_tax_markup
-            else None
-        ),
-        attr_fn=lambda data: (
-            {
-                "tomorrow_prices": data[DATA_GAS].asdict(
-                    "market_price_including_tax_and_markup",
-                    tomorrow_only=True,
-                    timezone=TIMEZONE_AMSTERDAM,
-                )
-            }
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_prices_market_tax_markup
-            else {}
-        ),
+        value_fn=partial(_tomorrow_gas_average, field="market_price_including_tax_and_markup"),
+        attr_fn=partial(_tomorrow_gas_attributes, field="market_price_including_tax_and_markup"),
     ),
     FrankEnergieEntityDescription(
         key="gas_today_avg_all_in",
@@ -2860,20 +3012,8 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         service_name=SERVICE_NAME_GAS_PRICES,
-        value_fn=lambda data: (
-            data[DATA_GAS].tomorrow_prices_total
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_prices_total
-            else None
-        ),
-        attr_fn=lambda data: (
-            {
-                "tomorrow_prices": data[DATA_GAS].asdict(
-                    "total", tomorrow_only=True, timezone=TIMEZONE_AMSTERDAM
-                )
-            }
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_prices_total
-            else {}
-        ),
+        value_fn=partial(_tomorrow_gas_average, field="total"),
+        attr_fn=partial(_tomorrow_gas_attributes, field="total"),
     ),
     FrankEnergieEntityDescription(
         key="gas_tomorrow_min",
@@ -2884,17 +3024,12 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         service_name=SERVICE_NAME_GAS_PRICES,
         value_fn=lambda data: (
-            data[DATA_GAS].tomorrow_min.total
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_min
+            price.total
+            if (price := _tomorrow_gas_extreme(data, maximum=False))
             else None
         ),
-        attr_fn=lambda data: (
-            {
-                ATTR_FROM_TIME: data[DATA_GAS].tomorrow_min.date_from,
-                ATTR_TILL_TIME: data[DATA_GAS].tomorrow_min.date_till,
-            }
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_min
-            else {}
+        attr_fn=partial(
+            _tomorrow_gas_extreme_attributes, maximum=False
         ),
     ),
     FrankEnergieEntityDescription(
@@ -2906,17 +3041,12 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         service_name=SERVICE_NAME_GAS_PRICES,
         value_fn=lambda data: (
-            data[DATA_GAS].tomorrow_max.total
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_max
+            price.total
+            if (price := _tomorrow_gas_extreme(data, maximum=True))
             else None
         ),
-        attr_fn=lambda data: (
-            {
-                ATTR_FROM_TIME: data[DATA_GAS].tomorrow_max.date_from,
-                ATTR_TILL_TIME: data[DATA_GAS].tomorrow_max.date_till,
-            }
-            if data[DATA_GAS] and data[DATA_GAS].tomorrow_max
-            else {}
+        attr_fn=partial(
+            _tomorrow_gas_extreme_attributes, maximum=True
         ),
     ),
     FrankEnergieEntityDescription(
@@ -3960,19 +4090,8 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         icon="mdi:meter-electric",
         authenticated=True,
         service_name=SERVICE_NAME_USER,
-        value_fn=lambda data: _known_user_enum(
-            next(
-                (
-                    connection["meterType"]
-                    for connection in data[DATA_USER].connections
-                    if connection.get("meterType")
-                ),
-                None,
-            )
-            if data.get(DATA_USER) and data[DATA_USER].connections
-            else None,
-            _USER_METER_TYPES,
-        ),
+        value_fn=_primary_user_meter_type,
+        attr_fn=lambda data: {"meter_types_by_segment": _user_meter_types(data)},
     ),
     FrankEnergieEntityDescription(
         key="contractStartDate",
@@ -5838,6 +5957,10 @@ async def async_setup_entry(
 
     estimated_feed_in = _get_estimated_feed_in(user_data)
 
+    descriptions = SENSOR_TYPES
+    if config_entry.options.get(CONF_MONTHLY_FINANCE_ENABLED) is True:
+        descriptions += FINANCE_SENSOR_TYPES
+
     entities = [
         FrankEnergieSensor(
             _get_coordinator_for_description(config_entry, description),
@@ -5851,7 +5974,7 @@ async def async_setup_entry(
                 else None
             ),
         )
-        for description in SENSOR_TYPES
+        for description in descriptions
         if (
             (
                 description.key not in _QUARTER_HOUR_PRICE_KEYS

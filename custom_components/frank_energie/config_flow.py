@@ -47,6 +47,7 @@ from .const import (
     DOMAIN,
     CONF_INTERVAL_SETTINGS,
     CONF_INTERVAL_STATISTICS,
+    CONF_MONTHLY_FINANCE_ENABLED,
     CONF_INTERVAL_BATTERIES,
     CONF_INTERVAL_BATTERY_SESSIONS,
     CONF_INTERVAL_CHARGERS,
@@ -896,6 +897,10 @@ class FrankEnergieOptionsFlowHandler(config_entries.OptionsFlow):
         entry = self.config_entry
         options = {
             **entry.options,
+            CONF_MONTHLY_FINANCE_ENABLED: user_input.get(
+                CONF_MONTHLY_FINANCE_ENABLED,
+                entry.options.get(CONF_MONTHLY_FINANCE_ENABLED, False),
+            ),
             CONF_INTERVAL_SETTINGS: int(
                 user_input.get(CONF_INTERVAL_SETTINGS, DEFAULT_INTERVAL_SETTINGS)
             ),
@@ -1138,6 +1143,10 @@ class FrankEnergieOptionsFlowHandler(config_entries.OptionsFlow):
                 errors = {"base": "unknown_error"}
 
         schema_dict = {
+            vol.Optional(
+                CONF_MONTHLY_FINANCE_ENABLED,
+                default=entry.options.get(CONF_MONTHLY_FINANCE_ENABLED, False),
+            ): bool,
             vol.Required(CONF_USERNAME, default=current_username): TextSelector(
                 TextSelectorConfig(type=TextSelectorType.EMAIL, autocomplete="username")
             ),

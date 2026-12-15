@@ -577,3 +577,49 @@ def test_store_month_insights_rejects_changed_site_or_month(
     coordinator._store_month_insights(result, None, "2026-11", selected_site_reference)
 
     assert const.DATA_MONTH_INSIGHTS not in result
+
+
+async def test_restored_previous_finance_retains_same_site_and_period() -> None:
+    """Reuse current insights, retain prior month on failure and reject another site."""
+    coordinator = MagicMock()
+    coordinator.settings_coordinator.data = {
+        const.DATA_DELIVERY_SITE: SimpleNamespace(segments={"ELECTRICITY", "GAS"})
+    }
+    coordinator.site_reference = "synthetic"
+    coordinator._finance_site_reference = None
+    coordinator._finance_snapshot = (
+        FrankEnergieStatisticsCoordinator._finance_snapshot.__get__(coordinator)
+    )
+    coordinator._fetch_month_insights = AsyncMock(
+        return_value=_insights(period="2026-10")
+    )
+    result = {
+        const.DATA_MONTH_INSIGHTS: _insights(period="2026-11"),
+        const.DATA_MONTH_INSIGHTS_FETCHED_AT: datetime(2026, 11, 13, tzinfo=UTC),
+    }
+    today = datetime(2026, 11, 13, tzinfo=UTC).date()
+    await FrankEnergieStatisticsCoordinator._restore_finance_periods(
+        coordinator, result, today, "synthetic"
+    )
+    previous = result[const.DATA_MONTH_INSIGHTS_PREVIOUS]
+    assert previous.month == "2026-10"
+    assert result[const.DATA_MONTH_INSIGHTS_CURRENT].month == "2026-11"
+    coordinator._fetch_month_insights.assert_awaited_once_with("2026-10")
+
+    coordinator.data = result
+    coordinator._fetch_month_insights.return_value = None
+    retry = {
+        const.DATA_MONTH_INSIGHTS: result[const.DATA_MONTH_INSIGHTS],
+        const.DATA_MONTH_INSIGHTS_FETCHED_AT: result[
+            const.DATA_MONTH_INSIGHTS_FETCHED_AT
+        ],
+    }
+    await FrankEnergieStatisticsCoordinator._restore_finance_periods(
+        coordinator, retry, today, "synthetic"
+    )
+    assert retry[const.DATA_MONTH_INSIGHTS_PREVIOUS] is previous
+    coordinator.site_reference = "other"
+    await FrankEnergieStatisticsCoordinator._restore_finance_periods(
+        coordinator, retry, today, "other"
+    )
+    assert retry[const.DATA_MONTH_INSIGHTS_PREVIOUS] is None

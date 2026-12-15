@@ -425,20 +425,48 @@
       "battery_period_length": {
         "name": "Period length"
       },
-      "month_insights_electricity_expected_costs": {"name":"Expected electricity costs (MonthInsights)"},
-      "month_insights_electricity_actual_usage": {"name":"Actual electricity usage (MonthInsights)"},
-      "month_insights_electricity_actual_average_unit_price": {"name":"Actual average electricity unit price (MonthInsights)"},
-      "month_insights_electricity_actual_costs": {"name":"Actual electricity costs (MonthInsights)"},
-      "month_insights_electricity_expected_usage": {"name":"Expected electricity usage (MonthInsights)"},
-      "month_insights_electricity_expected_average_unit_price": {"name":"Expected average electricity unit price (MonthInsights)"},
-      "month_insights_electricity_expected_costs_comparison": {"name":"Expected electricity costs comparison (MonthInsights)"},
-      "month_insights_gas_expected_costs": {"name":"Expected gas costs (MonthInsights)"},
-      "month_insights_gas_actual_usage": {"name":"Actual gas usage (MonthInsights)"},
-      "month_insights_gas_actual_average_unit_price": {"name":"Actual average gas unit price (MonthInsights)"},
-      "month_insights_gas_actual_costs": {"name":"Actual gas costs (MonthInsights)"},
-      "month_insights_gas_expected_usage": {"name":"Expected gas usage (MonthInsights)"},
-      "month_insights_gas_expected_average_unit_price": {"name":"Expected average gas unit price (MonthInsights)"},
-      "month_insights_gas_expected_costs_comparison": {"name":"Expected gas costs comparison (MonthInsights)"},
+      "month_insights_electricity_expected_costs": {
+        "name": "Expected electricity costs (MonthInsights)"
+      },
+      "month_insights_electricity_actual_usage": {
+        "name": "Actual electricity usage (MonthInsights)"
+      },
+      "month_insights_electricity_actual_average_unit_price": {
+        "name": "Actual average electricity unit price (MonthInsights)"
+      },
+      "month_insights_electricity_actual_costs": {
+        "name": "Actual electricity costs (MonthInsights)"
+      },
+      "month_insights_electricity_expected_usage": {
+        "name": "Expected electricity usage (MonthInsights)"
+      },
+      "month_insights_electricity_expected_average_unit_price": {
+        "name": "Expected average electricity unit price (MonthInsights)"
+      },
+      "month_insights_electricity_expected_costs_comparison": {
+        "name": "Expected electricity costs comparison (MonthInsights)"
+      },
+      "month_insights_gas_expected_costs": {
+        "name": "Expected gas costs (MonthInsights)"
+      },
+      "month_insights_gas_actual_usage": {
+        "name": "Actual gas usage (MonthInsights)"
+      },
+      "month_insights_gas_actual_average_unit_price": {
+        "name": "Actual average gas unit price (MonthInsights)"
+      },
+      "month_insights_gas_actual_costs": {
+        "name": "Actual gas costs (MonthInsights)"
+      },
+      "month_insights_gas_expected_usage": {
+        "name": "Expected gas usage (MonthInsights)"
+      },
+      "month_insights_gas_expected_average_unit_price": {
+        "name": "Expected average gas unit price (MonthInsights)"
+      },
+      "month_insights_gas_expected_costs_comparison": {
+        "name": "Expected gas costs comparison (MonthInsights)"
+      },
       "smart_hvac_device_count": {
         "name": "Connected devices"
       },
@@ -1396,6 +1424,97 @@
       },
       "battery_last_update": {
         "name": "Last Update"
+      },
+      "finance_current_electricity_costs": {
+        "name": "Electricity costs — current month"
+      },
+      "finance_current_electricity_kwh": {
+        "name": "Electricity usage — current month"
+      },
+      "finance_current_gas_costs": {
+        "name": "Gas costs — current month"
+      },
+      "finance_current_gas_kwh": {
+        "name": "Gas usage in kWh — current month"
+      },
+      "finance_current_gas_m3": {
+        "name": "Gas usage in m³ — current month"
+      },
+      "finance_current_feed_in_costs": {
+        "name": "Feed-in financial balance — current month"
+      },
+      "finance_current_feed_in_kwh": {
+        "name": "Feed-in energy — current month"
+      },
+      "finance_current_actual_total": {
+        "name": "Actual total costs through latest meter reading — current month"
+      },
+      "finance_current_expected_to_reading": {
+        "name": "Expected costs through latest meter reading — current month"
+      },
+      "finance_current_expected_total": {
+        "name": "Expected total costs — current month"
+      },
+      "finance_current_expected_electricity": {
+        "name": "Expected electricity costs — current month"
+      },
+      "finance_current_expected_gas": {
+        "name": "Expected gas costs — current month"
+      },
+      "finance_current_expected_fixed": {
+        "name": "Expected fixed costs — current month"
+      },
+      "finance_current_expected_feed_in": {
+        "name": "Expected feed-in balance — current month"
+      },
+      "finance_previous_actual_total": {
+        "name": "Actual total costs through latest meter reading — previous month"
+      },
+      "finance_previous_expected_to_reading": {
+        "name": "Expected costs through latest meter reading — previous month"
+      },
+      "finance_previous_electricity_costs": {
+        "name": "Electricity costs — previous month"
+      },
+      "finance_previous_electricity_kwh": {
+        "name": "Electricity usage — previous month"
+      },
+      "finance_previous_gas_costs": {
+        "name": "Gas costs — previous month"
+      },
+      "finance_previous_gas_kwh": {
+        "name": "Gas usage in kWh — previous month"
+      },
+      "finance_previous_gas_m3": {
+        "name": "Gas usage in m³ — previous month"
+      },
+      "finance_previous_feed_in_costs": {
+        "name": "Feed-in financial balance — previous month"
+      },
+      "finance_previous_feed_in_kwh": {
+        "name": "Feed-in energy — previous month"
+      },
+      "finance_current_readiness": {
+        "name": "Financial source readiness — current month",
+        "state": {
+          "not_published": "No monthly data",
+          "contract_unverified": "Contract not verified",
+          "electricity_missing": "Electricity costs missing",
+          "gas_missing": "Gas costs missing",
+          "provider_total_missing": "Provider total missing",
+          "provider_components_present": "Provider components reported"
+        }
+      },
+      "finance_previous_readiness": {
+        "name": "Financial source readiness — previous month",
+        "state": {
+          "not_published": "No monthly data",
+          "contract_unverified": "Contract not verified",
+          "electricity_missing": "Electricity costs missing",
+          "gas_missing": "Gas costs missing",
+          "provider_total_missing": "Provider total missing",
+          "provider_components_present": "Provider components reported"
+        }
       }
     },
     "text": {
@@ -1416,7 +1535,8 @@
           "interval_battery_sessions": "Polling Interval - Battery Sessions (5-1440 minutes, default: 60)",
           "interval_chargers": "Polling Interval - Chargers (5-60 minutes, default: 5)",
           "interval_vehicles": "Polling Interval - Vehicles (5-60 minutes, default: 15)",
-          "interval_pv": "Polling Interval - PV (5-60 minutes, default: 5)"
+          "interval_pv": "Polling Interval - PV (5-60 minutes, default: 5)",
+          "monthly_finance_enabled": "Collect monthly usage and costs (extra account API requests)"
         },
         "title": "Sign in to Frank Energie"
       }

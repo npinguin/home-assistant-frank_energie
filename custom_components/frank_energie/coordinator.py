@@ -81,6 +81,7 @@ from .const import (
     CONF_INTERVAL_PV,
     CONF_INTERVAL_SETTINGS,
     CONF_INTERVAL_STATISTICS,
+    CONF_MONTHLY_FINANCE_ENABLED,
     CONF_INTERVAL_VEHICLES,
     CONF_INSIGHT_PERIOD,
     COUNTRY_USES_SIMPLE_MARKET_PRICES,
@@ -98,6 +99,8 @@ from .const import (
     DATA_GAS,
     DATA_INVOICES,
     DATA_MONTH_INSIGHTS,
+    DATA_MONTH_INSIGHTS_CURRENT,
+    DATA_MONTH_INSIGHTS_PREVIOUS,
     DATA_MONTH_INSIGHTS_FETCHED_AT,
     DATA_MONTH_INSIGHTS_PERIOD,
     DATA_MONTH_SUMMARY,
@@ -136,6 +139,7 @@ from .helpers import (
     price_cache_store,
 )
 from .rate_limit import get_rate_limit_state, rate_limit_update_failed
+from .finance import MonthlyFinanceSnapshot, month_keys
 from .mutation_queue import MutationQueue
 from .repairs import async_process_device_inventory
 
@@ -421,6 +425,8 @@ class FrankEnergieData(TypedDict):
     """Gas price data."""
 
     month_insights: MonthInsights | None
+    month_insights_current: MonthlyFinanceSnapshot | None
+    month_insights_previous: MonthlyFinanceSnapshot | None
     """Verified MonthInsights for the Amsterdam-local calendar month."""
 
     month_insights_period: str | None
@@ -522,6 +528,8 @@ def _empty_data() -> FrankEnergieData:
         DATA_ELECTRICITY: None,
         DATA_GAS: None,
         DATA_MONTH_INSIGHTS: None,
+        DATA_MONTH_INSIGHTS_CURRENT: None,
+        DATA_MONTH_INSIGHTS_PREVIOUS: None,
         DATA_MONTH_INSIGHTS_PERIOD: None,
         DATA_MONTH_INSIGHTS_FETCHED_AT: None,
         DATA_MONTH_SUMMARY: None,
@@ -3646,6 +3654,17 @@ class FrankEnergiePriceCoordinator(FrankEnergieCoordinator):
             )
         return False
 
+    def _customer_resolution_unverified(self) -> bool:
+        """A MODEL customer's public query preference is not a contract resolution."""
+        if not self.api.is_authenticated or self.api_resolution in SUPPORTED_RESOLUTIONS:
+            return False
+        settings = self.settings_coordinator.data or {}
+        sites = settings.get(DATA_USER_SITES)
+        return (
+            getattr(sites, "propositionType", None) == "MODEL"
+            and known_site_contracts(settings.get(DATA_DELIVERY_SITE)) is not None
+        )
+
     def _is_cache_resolution_valid(self) -> bool:
         """Check cached price intervals against the effective query resolution."""
         if not self._static_prices_today or not self.config_entry:
@@ -3671,6 +3690,8 @@ class FrankEnergiePriceCoordinator(FrankEnergieCoordinator):
             for price in price_series.all
             if start <= price.date_from.astimezone(UTC) < end
         }
+        if self._customer_resolution_unverified():
+            return current_resolutions <= {15, 60}
         expected_res = 15 if self.resolution == "PT15M" else 60
         # Historical-only intervals cannot establish today's resolution.
         if current_resolutions and current_resolutions != {expected_res}:
@@ -3975,10 +3996,14 @@ class FrankEnergiePriceCoordinator(FrankEnergieCoordinator):
         electricity = snapshot.electricity
         if electricity is None:
             return False
-        expected = timedelta(minutes=15 if self.resolution == "PT15M" else 60)
+        durations = (
+            {timedelta(minutes=15), timedelta(minutes=60)}
+            if self._customer_resolution_unverified()
+            else {timedelta(minutes=15 if self.resolution == "PT15M" else 60)}
+        )
         return all(
             price.date_till.astimezone(UTC) - price.date_from.astimezone(UTC)
-            == expected
+            in durations
             for price in electricity.all
             if price.contains_time(now_utc)
         )
@@ -4873,6 +4898,7 @@ class FrankEnergieStatisticsCoordinator(FrankEnergieCoordinator):
         self._month_summary_site_reference: str | None = None
         self._month_insights_site_reference: str | None = None
         self._month_insights_period: str | None = None
+        self._finance_site_reference: str | None = None
         self._usage_lock = asyncio.Lock()
         _LOGGER.debug("Initializing %s (country_code=%s)", self.name, self.country_code)
         self.settings_coordinator = settings_coordinator
@@ -4976,6 +5002,60 @@ class FrankEnergieStatisticsCoordinator(FrankEnergieCoordinator):
                 DATA_MONTH_INSIGHTS_FETCHED_AT
             )
 
+    def _finance_snapshot(
+        self, insights: MonthInsights | None, period: str, fetched_at: datetime
+    ) -> MonthlyFinanceSnapshot | None:
+        """Project the existing SDK snapshot with selected-site contract evidence."""
+        if insights is None or insights.period != period:
+            return None
+        settings = self.settings_coordinator.data or {}
+        contracts = known_site_contracts(settings.get(DATA_DELIVERY_SITE))
+        return MonthlyFinanceSnapshot(
+            month=period,
+            insights=insights,
+            retrieved_at=fetched_at,
+            gas_expected=None if contracts is None else "GAS" in contracts,
+            electricity_expected=None if contracts is None else "ELECTRICITY" in contracts,
+        )
+
+    async def _restore_finance_periods(
+        self, result: FrankEnergieData, today: date, site_reference: str | None
+    ) -> None:
+        """Reuse current insights and fetch only the opted-in previous month."""
+        result[DATA_MONTH_INSIGHTS_CURRENT] = None
+        result[DATA_MONTH_INSIGHTS_PREVIOUS] = None
+        if not site_reference or site_reference != self.site_reference:
+            return
+        current, previous = month_keys(today)
+        old_data = (
+            self.data
+            if self._finance_site_reference == site_reference and self.data
+            else {}
+        )
+        fetched_at = result.get(DATA_MONTH_INSIGHTS_FETCHED_AT)
+        if isinstance(fetched_at, datetime):
+            result[DATA_MONTH_INSIGHTS_CURRENT] = self._finance_snapshot(
+                result.get(DATA_MONTH_INSIGHTS), current, fetched_at
+            )
+        previous_insights = await self._fetch_month_insights(previous)
+        if self.site_reference != site_reference:
+            result[DATA_MONTH_INSIGHTS_CURRENT] = None
+            return
+        previous_snapshot = self._finance_snapshot(
+            previous_insights, previous, datetime.now(UTC)
+        )
+        if previous_snapshot is None:
+            for key in (DATA_MONTH_INSIGHTS_PREVIOUS, DATA_MONTH_INSIGHTS_CURRENT):
+                candidate = old_data.get(key)
+                if (
+                    isinstance(candidate, MonthlyFinanceSnapshot)
+                    and candidate.month == previous
+                ):
+                    previous_snapshot = candidate
+                    break
+        result[DATA_MONTH_INSIGHTS_PREVIOUS] = previous_snapshot
+        self._finance_site_reference = site_reference
+
     def _build_statistics_data(
         self,
         *,
@@ -5067,7 +5147,7 @@ class FrankEnergieStatisticsCoordinator(FrankEnergieCoordinator):
                     self._async_fetch_optional_insight_usage(selected_period),
                     self._fetch_month_insights(month_insights_period),
                 )
-            return self._build_statistics_data(
+            result = self._build_statistics_data(
                 data_month_summary=data_month_summary,
                 data_period_usage=data_period_usage,
                 insight_usage=insight_usage,
@@ -5076,6 +5156,11 @@ class FrankEnergieStatisticsCoordinator(FrankEnergieCoordinator):
                 selected_site_reference=selected_site_reference,
                 month_insights_period=month_insights_period,
             )
+            if self.config_entry.options.get(CONF_MONTHLY_FINANCE_ENABLED) is True:
+                await self._restore_finance_periods(
+                    result, today, selected_site_reference
+                )
+            return result
         except Exception as err:
             await self._handle_fetch_exceptions(err)
             raise UpdateFailed(f"Failed to fetch statistics data: {err}") from err

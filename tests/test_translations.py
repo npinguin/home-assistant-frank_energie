@@ -467,6 +467,7 @@ def test_no_unused_or_missing_translation_keys() -> None:
     # rather than exempting unknown translations through a static whitelist.
     from custom_components.frank_energie.sensor import (
         ENODE_VEHICLE_SENSOR_TYPES,
+        FINANCE_SENSOR_TYPES,
         SENSOR_TYPES,
         WEEKDAYS,
     )
@@ -494,6 +495,10 @@ def test_no_unused_or_missing_translation_keys() -> None:
         )
         == 7
     )
+    finance_keys = {
+        description.translation_key for description in FINANCE_SENSOR_TYPES
+    }
+    assert len(finance_keys) == 25
     # Verify that all translation keys in strings.json are used in the codebase
     all_used_entity_keys = (
         extractor.translation_keys
@@ -501,6 +506,7 @@ def test_no_unused_or_missing_translation_keys() -> None:
         | dynamic_whitelist
         | dynamic_vehicle_keys
         | month_insights_keys
+        | finance_keys
     )
     unused_entity_keys = strings_entity_keys - all_used_entity_keys
     assert not unused_entity_keys, (
@@ -514,7 +520,10 @@ def test_no_unused_or_missing_translation_keys() -> None:
 
     # Verify that all explicit translation keys defined in Python are translated in strings.json
     missing_entity_keys = (
-        extractor.translation_keys | dynamic_vehicle_keys | month_insights_keys
+        extractor.translation_keys
+        | dynamic_vehicle_keys
+        | month_insights_keys
+        | finance_keys
     ) - (strings_entity_keys)
     assert not missing_entity_keys, (
         f"Translation keys defined in code but missing from strings.json: {sorted(missing_entity_keys)}"
