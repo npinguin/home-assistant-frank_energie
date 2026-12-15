@@ -1970,13 +1970,13 @@ async def _register_sensor_and_get_state(
     [
         ("propositionType", "DYNAMIC", "dynamic"),
         ("propositionType", "MODEL", "model"),
-        ("propositionType", None, "unknown"),
-        ("propositionType", "UNRECOGNIZED", "unknown"),
+        ("propositionType", None, "unavailable"),
+        ("propositionType", "UNRECOGNIZED", "unavailable"),
         ("meterType", "SLM", "slm"),
         ("meterType", "SMR3", "smr3"),
         ("meterType", "SMR1", "smr1"),
-        ("meterType", None, "unknown"),
-        ("meterType", "UNRECOGNIZED", "unknown"),
+        ("meterType", None, "unavailable"),
+        ("meterType", "UNRECOGNIZED", "unavailable"),
     ],
 )
 async def test_user_enum_sensor_passes_ha_validation(
