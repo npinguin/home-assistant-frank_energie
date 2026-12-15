@@ -1,4 +1,4 @@
 {
-  "version": "2026.12.15b2",
-  "scope": "Internal upstream baseline TEST: Belgian user enum registration fixes; verify native unavailable state for absent or unsupported values"
+  "version": "2026.12.15b3",
+  "scope": "Internal Belgian recovery: meter segments, price continuity and provenance, gas coverage, finance compatibility and bounded diagnostics"
 }
