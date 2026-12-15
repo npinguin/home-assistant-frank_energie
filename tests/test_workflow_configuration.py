@@ -144,15 +144,28 @@ def test_pages_deployment_builds_jekyll_and_zensical_together() -> None:
                     "cp -a site/. _site/docs/" in str(step.get("run", ""))
                     for step in build_steps
                 )
-                assert any(
-                    str(step.get("uses", "")).startswith(
-                        "actions/upload-pages-artifact@"
-                    )
-                    for step in build_steps
+                pages_owner = (
+                    "github.repository == 'HiDiHo01/home-assistant-frank_energie'"
                 )
+                for action in ("configure-pages", "upload-pages-artifact"):
+                    matching_steps = [
+                        step
+                        for step in build_steps
+                        if str(step.get("uses", "")).startswith(f"actions/{action}@")
+                    ]
+                    assert len(matching_steps) == 1
+                    assert matching_steps[0].get("if") == pages_owner
+                for step in build_steps:
+                    if (
+                        str(step.get("uses", "")).startswith(
+                            "actions/jekyll-build-pages@"
+                        )
+                        or "zensical build --clean" in str(step.get("run", ""))
+                    ):
+                        assert "if" not in step
                 assert job_name == "deploy"
                 assert job.get("if") == (
-                    "github.ref == 'refs/heads/main' && "
+                    f"{pages_owner} && github.ref == 'refs/heads/main' && "
                     "github.event_name != 'pull_request'"
                 )
     assert deployment_workflows == ["jekyll-gh-pages.yml"]

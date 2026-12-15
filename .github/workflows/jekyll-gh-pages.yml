@@ -31,7 +31,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Forks validate documentation without requiring their own Pages site.
       - name: Configure GitHub Pages
+        if: github.repository == 'HiDiHo01/home-assistant-frank_energie'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # @v6.0.0
 
       - name: Build existing Jekyll website
@@ -76,13 +78,16 @@ jobs:
           cp -a site/. _site/docs/
 
       - name: Upload combined GitHub Pages artifact
+        if: github.repository == 'HiDiHo01/home-assistant-frank_energie'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # @v5
         with:
           path: _site
 
   deploy:
     name: Deploy combined GitHub Pages site
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      github.repository == 'HiDiHo01/home-assistant-frank_energie' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
