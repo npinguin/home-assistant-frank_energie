@@ -75,6 +75,7 @@ from .const import (
     DATA_ENODE_CHARGERS,
     DATA_ENODE_VEHICLES,
     DATA_GAS,
+    DATA_PRICE_ORIGINS,
     DATA_INVOICES,
     DATA_MONTH_INSIGHTS,
     DATA_MONTH_INSIGHTS_CURRENT,
@@ -1975,6 +1976,30 @@ def _monthly_finance_descriptions() -> tuple[FrankEnergieEntityDescription, ...]
 
 
 FINANCE_SENSOR_TYPES = _monthly_finance_descriptions()
+
+
+def _current_price_provenance(data: FrankEnergieData, segment: str) -> dict[str, object]:
+    """Identify the observed current price's origin and complete-day coverage."""
+    series = data.get(segment)
+    price = (
+        (series.current if segment == DATA_ELECTRICITY else series.current_hour)
+        if series is not None
+        else None
+    )
+    origin = "unavailable"
+    if price is not None:
+        origin = data.get(DATA_PRICE_ORIGINS, {}).get(segment, {}).get(
+            (price.date_from, price.date_till), "cached_unverified"
+        )
+        today = dt_util.utcnow().astimezone(ZoneInfo(TIMEZONE_AMSTERDAM)).date()
+        if not prices_covering_window(series, *price_date_window(today)):
+            origin += "_partial"
+    return {
+        "selected_price_origin": origin,
+        "selected_price_segment": segment,
+        "customer_billing_rate_verified": False,
+        "cost_scope": "provider_price_not_reconciled_invoice",
+    }
 
 
 def _tomorrow_gas_periods(
@@ -4645,6 +4670,13 @@ class FrankEnergieSensor(
                     ),
                 }
             attributes = self.entity_description.attr_fn(data) or {}
+            if self.entity_description.key in ("elec_markup", "gas_markup"):
+                segment = (
+                    DATA_ELECTRICITY
+                    if self.entity_description.key == "elec_markup"
+                    else DATA_GAS
+                )
+                attributes = {**attributes, **_current_price_provenance(data, segment)}
             if self.entity_description.key in _INSIGHT_SENSOR_KEYS:
                 attributes = {
                     **attributes,
@@ -5934,6 +5966,10 @@ async def async_setup_entry(
         if settings_coordinator.api.is_authenticated
         else None
     )
+    descriptions = SENSOR_TYPES
+    if config_entry.options.get(CONF_MONTHLY_FINANCE_ENABLED) is True:
+        descriptions += FINANCE_SENSOR_TYPES
+
     if contracts is not None or not settings_coordinator.api.is_authenticated:
         async_sync_contract_entities(
             hass,
@@ -5944,22 +5980,18 @@ async def async_setup_entry(
                     contracts is None
                     or _sensor_energy_contract(description) in contracts
                 )
-                for description in SENSOR_TYPES
+                for description in descriptions
                 if _sensor_energy_contract(description) is not None
             },
             enabled_by_default={
                 _sensor_unique_id(config_entry, description)
-                for description in SENSOR_TYPES
+                for description in descriptions
                 if _sensor_energy_contract(description) is not None
                 and description.entity_registry_enabled_default
             },
         )
 
     estimated_feed_in = _get_estimated_feed_in(user_data)
-
-    descriptions = SENSOR_TYPES
-    if config_entry.options.get(CONF_MONTHLY_FINANCE_ENABLED) is True:
-        descriptions += FINANCE_SENSOR_TYPES
 
     entities = [
         FrankEnergieSensor(
@@ -5971,6 +6003,7 @@ async def async_setup_entry(
                 if description.service_name == SERVICE_NAME_COSTS
                 and not description.invoice_based
                 and not description.requires_known_contract
+                and description not in FINANCE_SENSOR_TYPES
                 else None
             ),
         )

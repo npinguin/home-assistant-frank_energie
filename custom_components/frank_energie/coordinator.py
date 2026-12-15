@@ -97,6 +97,7 @@ from .const import (
     DATA_ENODE_CHARGERS,
     DATA_ENODE_VEHICLES,
     DATA_GAS,
+    DATA_PRICE_ORIGINS,
     DATA_INVOICES,
     DATA_MONTH_INSIGHTS,
     DATA_MONTH_INSIGHTS_CURRENT,
@@ -422,6 +423,7 @@ class FrankEnergieData(TypedDict):
     """Electricity price data."""
 
     gas: PriceData | None
+    price_origins: dict[str, dict[tuple[datetime, datetime], str]]
     """Gas price data."""
 
     month_insights: MonthInsights | None
@@ -527,6 +529,7 @@ def _empty_data() -> FrankEnergieData:
     return {  # type: ignore[typeddict-unknown-key]
         DATA_ELECTRICITY: None,
         DATA_GAS: None,
+        DATA_PRICE_ORIGINS: {},
         DATA_MONTH_INSIGHTS: None,
         DATA_MONTH_INSIGHTS_CURRENT: None,
         DATA_MONTH_INSIGHTS_PREVIOUS: None,
@@ -627,6 +630,7 @@ class FrankEnergieCoordinator(DataUpdateCoordinator[FrankEnergieData]):
         self.user_electricity_enabled = False
         self.user_gas_enabled = False
         self._price_fetch_used_cache: bool = False
+        self._live_price_origins: dict[int, tuple[Price, str]] = {}
         self._fresh_today_prices: MarketPrices | None = None
         self._fresh_tomorrow_prices: MarketPrices | None = None
 
@@ -2395,6 +2399,7 @@ class FrankEnergieCoordinator(DataUpdateCoordinator[FrankEnergieData]):
         updated_data = source_data.copy()
         updated_data[DATA_ELECTRICITY] = combined_electricity
         updated_data[DATA_GAS] = combined_gas
+        updated_data[DATA_PRICE_ORIGINS] = {}
 
         combined_market_prices = MarketPrices(
             electricity=combined_electricity,
@@ -2639,6 +2644,18 @@ class FrankEnergieCoordinator(DataUpdateCoordinator[FrankEnergieData]):
                 raise rate_limit_error
         return public_prices, user_prices
 
+    def _track_live_price_source(
+        self, prices: MarketPrices | None, origin: str
+    ) -> None:
+        """Track live object identity until the existing merge selects winners."""
+        if prices is None:
+            return
+        for series in (prices.electricity, prices.gas):
+            if series is None:
+                continue
+            for price in series.all:
+                self._live_price_origins[id(price)] = (price, origin)
+
     async def _fetch_prices_with_fallback(
         self, start_date: date, end_date: date, use_fallback: bool = True
     ) -> MarketPrices | None:
@@ -2664,6 +2681,8 @@ class FrankEnergieCoordinator(DataUpdateCoordinator[FrankEnergieData]):
         )
         self._ensure_price_request_identity(identity)
         public_is_live = public_prices is not None
+        self._track_live_price_source(public_prices, "public")
+        self._track_live_price_source(user_prices, "customer")
 
         if public_prices is None:
             if not use_fallback and not self.api.is_authenticated:
@@ -3443,6 +3462,8 @@ class FrankEnergiePriceCoordinator(FrankEnergieCoordinator):
         if self.data is not None:
             self.data[DATA_ELECTRICITY] = None
             self.data[DATA_GAS] = None
+            self.data[DATA_PRICE_ORIGINS] = {}
+        self._live_price_origins.clear()
         self.last_fetch_today = None
         self.cached_prices_tomorrow = None
         self.last_fetch_tomorrow = None
@@ -3656,7 +3677,10 @@ class FrankEnergiePriceCoordinator(FrankEnergieCoordinator):
 
     def _customer_resolution_unverified(self) -> bool:
         """A MODEL customer's public query preference is not a contract resolution."""
-        if not self.api.is_authenticated or self.api_resolution in SUPPORTED_RESOLUTIONS:
+        active = self.api_resolution
+        if not self.api.is_authenticated or (
+            isinstance(active, str) and active.upper() in SUPPORTED_RESOLUTIONS
+        ):
             return False
         settings = self.settings_coordinator.data or {}
         sites = settings.get(DATA_USER_SITES)
@@ -4012,6 +4036,7 @@ class FrankEnergiePriceCoordinator(FrankEnergieCoordinator):
         """Refresh the current Amsterdam-local day's price data."""
         self._fresh_today_prices = None
         self._fresh_tomorrow_prices = None
+        self._live_price_origins.clear()
         now_utc = datetime.now(ZoneInfo("UTC"))
         today = now_utc.astimezone(ZoneInfo(TIMEZONE_AMSTERDAM)).date()
         tomorrow = today + timedelta(days=1)
@@ -4130,6 +4155,7 @@ class FrankEnergiePriceCoordinator(FrankEnergieCoordinator):
         )
         result[DATA_ELECTRICITY] = aggregated.get(DATA_ELECTRICITY)
         result[DATA_GAS] = aggregated.get(DATA_GAS)
+        result[DATA_PRICE_ORIGINS] = self._published_price_origins(result)
 
         if self.settings_coordinator.data:
             result[DATA_USER] = self.settings_coordinator.data.get(DATA_USER)
@@ -4143,6 +4169,26 @@ class FrankEnergiePriceCoordinator(FrankEnergieCoordinator):
                 DATA_REFRESH_TOKEN_EXPIRES_AT
             )
 
+        return result
+
+    def _published_price_origins(
+        self, data: FrankEnergieData
+    ) -> dict[str, dict[tuple[datetime, datetime], str]]:
+        """Attribute only observed live winners; caches remain unverified."""
+        result: dict[str, dict[tuple[datetime, datetime], str]] = {}
+        for segment in (DATA_ELECTRICITY, DATA_GAS):
+            series = data.get(segment)
+            if series is None:
+                continue
+            origins = {}
+            for price in series.all:
+                evidence = self._live_price_origins.get(id(price))
+                origins[(price.date_from, price.date_till)] = (
+                    evidence[1]
+                    if evidence is not None and evidence[0] is price
+                    else "cached_unverified"
+                )
+            result[segment] = origins
         return result
 
     @classmethod

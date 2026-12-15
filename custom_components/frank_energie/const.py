@@ -240,6 +240,7 @@ POWER_DELIVERY_STATES: Final[tuple[str, ...]] = (
 DATA_CONTRACT_PRICE_RESOLUTION_STATE: Final[str] = "contract_price_resolution_state"
 DATA_ELECTRICITY: Final[str] = "electricity"
 DATA_GAS: Final[str] = "gas"
+DATA_PRICE_ORIGINS: Final[str] = "price_origins"
 DATA_MONTH_SUMMARY: Final[str] = "month_summary"
 DATA_MONTH_SUMMARY_FETCHED_AT: Final[str] = "month_summary_fetched_at"
 DATA_MONTH_INSIGHTS: Final[str] = "month_insights"
