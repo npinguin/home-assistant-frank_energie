@@ -4,15 +4,18 @@
     "abort": {
       "already_configured": "Account is al toegevoegd",
       "reauth_successful": "Opnieuw inloggen gelukt",
+      "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]",
       "single_instance_allowed": "[%key:common::config_flow::abort::single_instance_allowed%]"
     },
     "error": {
+      "rate_limited": "Frank Energie ontvangt te veel verzoeken. Wacht even en probeer het later opnieuw.",
       "invalid_auth": "Inloggegevens niet geaccepteerd. Controleer de gegevens en probeer het opnieuw.",
       "connection_error": "Verbindingsfout met Frank Energie API.",
       "no_delivery_sites": "Geen leveringslocaties gevonden voor dit account.",
       "no_suitable_sites": "Geen geschikte leveringslocaties gevonden. Controleer of je account actieve leveringscontracten heeft.",
       "site_retrieval_failed": "Fout bij het ophalen van leveringslocaties. Probeer het later opnieuw.",
-      "unknown_error": "Onbekende fout opgetreden. Raadpleeg de logboeken voor meer informatie."
+      "unknown_error": "Onbekende fout opgetreden. Raadpleeg de logboeken voor meer informatie.",
+      "wrong_account": "Dit account heeft geen toegang tot het ingestelde afleveradres. Meld je aan met het account dat bij deze configuratie hoort."
     },
     "flow_title": "Frank Energie",
     "step": {
@@ -81,9 +84,17 @@
           "interval_battery_sessions": "Ophaalinterval - Batterijsessies (5-1440 minuten, standaard: 60)",
           "interval_chargers": "Ophaalinterval - Opladers (5-60 minuten, standaard: 5)",
           "interval_vehicles": "Ophaalinterval - Voertuigen (5-60 minuten, standaard: 15)",
-          "interval_pv": "Ophaalinterval - PV (5-60 minuten, standaard: 5)"
+          "interval_pv": "Ophaalinterval - PV (5-60 minuten, standaard: 5)",
+          "monthly_finance_enabled": "Maandverbruik en -kosten ophalen (extra API-aanvragen)"
         }
       }
+    },
+    "error": {
+      "rate_limited": "Frank Energie ontvangt te veel verzoeken. Wacht even en probeer het later opnieuw.",
+      "connection_error": "Verbindingsfout met Frank Energie API.",
+      "invalid_auth": "Inloggegevens niet geaccepteerd. Controleer de gegevens en probeer het opnieuw.",
+      "unknown_error": "Onbekende fout opgetreden. Raadpleeg de logboeken voor meer informatie.",
+      "wrong_account": "Dit account heeft geen toegang tot het ingestelde afleveradres. Meld je aan met het account dat bij deze configuratie hoort."
     }
   },
   "device": {
@@ -108,6 +119,9 @@
     "frank_energie_usage": {
       "name": "Frank Energie - Inzicht"
     },
+    "frank_energie_smart_heating": {
+      "name": "Frank Energie - Slim verwarmen"
+    },
     "frank_energie_user": {
       "name": "Frank Energie - Gebruiker"
     },
@@ -119,7 +133,133 @@
     }
   },
   "entity": {
+    "date": {
+      "battery_period_start": {
+        "name": "Periode begindatum"
+      },
+      "battery_period_end": {
+        "name": "Periode einddatum"
+      }
+    },
     "sensor": {
+      "battery_period_length": {
+        "name": "Periodelengte"
+      },
+      "month_insights_electricity_expected_costs": {
+        "name": "Verwachte elektriciteitskosten (MonthInsights)"
+      },
+      "month_insights_electricity_actual_usage": {
+        "name": "Werkelijk elektriciteitsverbruik (MonthInsights)"
+      },
+      "month_insights_electricity_actual_average_unit_price": {
+        "name": "Gemiddelde werkelijke elektriciteitsprijs (MonthInsights)"
+      },
+      "month_insights_electricity_actual_costs": {
+        "name": "Werkelijke elektriciteitskosten (MonthInsights)"
+      },
+      "month_insights_electricity_expected_usage": {
+        "name": "Verwacht elektriciteitsverbruik (MonthInsights)"
+      },
+      "month_insights_electricity_expected_average_unit_price": {
+        "name": "Gemiddelde verwachte elektriciteitsprijs (MonthInsights)"
+      },
+      "month_insights_electricity_expected_costs_comparison": {
+        "name": "Verwachte elektriciteitskosten vergelijking (MonthInsights)"
+      },
+      "month_insights_gas_expected_costs": {
+        "name": "Verwachte gaskosten (MonthInsights)"
+      },
+      "month_insights_gas_actual_usage": {
+        "name": "Werkelijk gasverbruik (MonthInsights)"
+      },
+      "month_insights_gas_actual_average_unit_price": {
+        "name": "Gemiddelde werkelijke gasprijs (MonthInsights)"
+      },
+      "month_insights_gas_actual_costs": {
+        "name": "Werkelijke gaskosten (MonthInsights)"
+      },
+      "month_insights_gas_expected_usage": {
+        "name": "Verwacht gasverbruik (MonthInsights)"
+      },
+      "month_insights_gas_expected_average_unit_price": {
+        "name": "Gemiddelde verwachte gasprijs (MonthInsights)"
+      },
+      "month_insights_gas_expected_costs_comparison": {
+        "name": "Verwachte gaskosten vergelijking (MonthInsights)"
+      },
+      "smart_hvac_device_count": {
+        "name": "Gekoppelde apparaten"
+      },
+      "smart_hvac_profile_created_at": {
+        "name": "Profiel Slim verwarmen aangemaakt",
+        "state_attributes": {
+          "available_in_country": {
+            "name": "Beschikbaar in land"
+          },
+          "available_on_site": {
+            "name": "Beschikbaar op leveringslocatie"
+          },
+          "has_accepted_terms": {
+            "name": "Voorwaarden geaccepteerd"
+          }
+        }
+      },
+      "smart_hvac_connection_requests": {
+        "name": "Koppelverzoeken Slim verwarmen (account)",
+        "state_attributes": {
+          "requests": {
+            "name": "Details van koppelverzoeken"
+          }
+        }
+      },
+      "smart_hvac_equipment": {
+        "name": "Apparaat",
+        "state_attributes": {
+          "brand": {
+            "name": "Merk"
+          },
+          "model": {
+            "name": "Model"
+          },
+          "device_type": {
+            "name": "Apparaattype"
+          },
+          "provider": {
+            "name": "Aanbieder"
+          },
+          "created_at": {
+            "name": "Aangemaakt op"
+          },
+          "updated_at": {
+            "name": "Bijgewerkt op"
+          },
+          "needs_reauthentication": {
+            "name": "Opnieuw aanmelden vereist"
+          }
+        }
+      },
+      "smart_hvac_operational_status": {
+        "name": "Operationele status"
+      },
+      "smart_hvac_steering_status": {
+        "name": "Sturingsstatus",
+        "state": {
+          "active": "Actief",
+          "inactive": "Inactief"
+        }
+      },
+      "smart_hvac_operational_status_timestamp": {
+        "name": "Tijdstip operationele status"
+      },
+      "smart_hvac_first_session_date": {
+        "name": "Datum eerste sessie"
+      },
+      "smart_hvac_last_session_date": {
+        "name": "Datum laatste sessie"
+      },
+      "smart_hvac_total_result": {
+        "name": "Totale besparingen"
+      },
       "current_electricity_price": {
         "name": "Huidige elektriciteitsprijs (All-in)",
         "state_attributes": {
@@ -266,14 +406,14 @@
       "gas_market": {
         "name": "Huidige gas marktprijs"
       },
-      "gas_tax_vat": {
-        "name": "Huidige gas energiebelasting incl. BTW"
+      "gas_market_vat": {
+        "name": "Huidige gas BTW over marktprijs"
       },
       "gas_sourcing": {
         "name": "Huidige gas inkoopvergoeding prijs"
       },
-      "gas_tax_only": {
-        "name": "Huidige gas BTW over marktprijs"
+      "gas_energy_tax": {
+        "name": "Huidige gas energiebelasting incl. BTW"
       },
       "gas_today_avg_all_in": {
         "name": "Gemiddelde gasprijs vandaag (All-in)"
@@ -463,7 +603,8 @@
       "proposition_type": {
         "name": "Aanbod",
         "state": {
-          "dynamic": "Dynamisch"
+          "dynamic": "Dynamisch",
+          "model": "Modèle"
         }
       },
       "delivery_start_date": {
@@ -482,22 +623,22 @@
         "name": "Landcode"
       },
       "costs_electricity_yesterday": {
-        "name": "Kosten elektriciteit gisteren"
+        "name": "Kosten elektriciteit"
       },
       "usage_electricity_yesterday": {
-        "name": "Verbruik elektriciteit gisteren"
+        "name": "Verbruik elektriciteit"
       },
       "costs_gas_yesterday": {
-        "name": "Kosten gas gisteren"
+        "name": "Kosten gas"
       },
       "usage_gas_yesterday": {
-        "name": "Verbruik gas gisteren"
+        "name": "Verbruik gas"
       },
       "gains_feed_in_yesterday": {
-        "name": "Opbrengst elektriciteit gisteren"
+        "name": "Opbrengst elektriciteit"
       },
       "delivered_feed_in_yesterday": {
-        "name": "Teruggeleverde elektriciteit gisteren"
+        "name": "Teruggeleverde elektriciteit"
       },
       "delivery_site": {
         "name": "Leveringslocatie",
@@ -560,10 +701,15 @@
           "trees": "Bomen"
         }
       },
+      "meter_reading_day_completeness": {
+        "name": "Volledigheid laatste meterstanddag"
+      },
       "meter_type": {
         "name": "Meter",
         "state": {
-          "slm": "Slimme meter"
+          "slm": "Slimme meter",
+          "smr1": "SMR1",
+          "smr3": "SMR3"
         }
       },
       "grid_operator": {
@@ -623,9 +769,6 @@
       "ean": {
         "name": "EAN (Energy Account Number)"
       },
-      "costs_electricity_this_month": {
-        "name": "Kosten elektriciteit deze maand"
-      },
       "elec_lowest_4p": {
         "name": "Laagste gem. elektriciteitsprijs (4 periodes)"
       },
@@ -647,14 +790,8 @@
       "charger_model": {
         "name": "Model"
       },
-      "can_smart_charge": {
-        "name": "Kan slim laden"
-      },
       "charge_capacity": {
         "name": "Laadcapaciteit"
-      },
-      "is_plugged_in": {
-        "name": "Is ingeplugd"
       },
       "power_delivery_state": {
         "name": "Stroomvoorziening status",
@@ -667,33 +804,22 @@
           "plugged_in_stopped": "Gekoppeld, gestopt",
           "plugged_in_initializing": "Gekoppeld, initialiseert",
           "plugged_in_complete": "Gekoppeld, voltooid",
+          "plugged_in_fault": "Gekoppeld, storing",
           "unknown": "Onbekend",
           "error": "Fout"
         }
       },
-      "charger_is_reachable": {
-        "name": "Lader bereikbaar"
-      },
-      "is_reachable": {
-        "name": "Voertuig bereikbaar"
-      },
-      "is_charging": {
-        "name": "Is aan het laden"
-      },
       "charge_rate": {
         "name": "Laadsnelheid"
-      },
-      "is_smart_charging_enabled": {
-        "name": "Is slim laden ingeschakeld"
-      },
-      "is_solar_charging_enabled": {
-        "name": "Is laden op zon ingeschakeld"
       },
       "total_batteries": {
         "name": "Totaal aantal batterijen"
       },
       "battery_capacity": {
         "name": "Batterijcapaciteit"
+      },
+      "battery_current_capacity": {
+        "name": "Huidige capaciteit"
       },
       "battery_level": {
         "name": "Batterijniveau"
@@ -710,15 +836,6 @@
       "charge_last_updated": {
         "name": "Laden laatst bijgewerkt"
       },
-      "is_fully_charged": {
-        "name": "Volledig opgeladen"
-      },
-      "smart_charging_enabled": {
-        "name": "Slim laden ingeschakeld"
-      },
-      "solar_charging_enabled": {
-        "name": "Laden op zon ingeschakeld"
-      },
       "last_seen": {
         "name": "Laatst gezien"
       },
@@ -727,6 +844,27 @@
       },
       "deadline": {
         "name": "Vertrektijd"
+      },
+      "charging_hour_monday": {
+        "name": "Vertrektijd maandag"
+      },
+      "charging_hour_tuesday": {
+        "name": "Vertrektijd dinsdag"
+      },
+      "charging_hour_wednesday": {
+        "name": "Vertrektijd woensdag"
+      },
+      "charging_hour_thursday": {
+        "name": "Vertrektijd donderdag"
+      },
+      "charging_hour_friday": {
+        "name": "Vertrektijd vrijdag"
+      },
+      "charging_hour_saturday": {
+        "name": "Vertrektijd zaterdag"
+      },
+      "charging_hour_sunday": {
+        "name": "Vertrektijd zondag"
       },
       "charge_settings_id": {
         "name": "Laadinstellingen ID"
@@ -748,9 +886,6 @@
       },
       "intervention_title": {
         "name": "Interventie titel"
-      },
-      "device_id": {
-        "name": "Apparaat ID"
       },
       "period_start_date": {
         "name": "Periode startdatum"
@@ -777,13 +912,68 @@
         "name": "Periode Frank Slim bonus"
       },
       "daily_trading_result": {
-        "name": "Handelsresultaat van gisteren"
+        "name": "Resultaat van gisteren",
+        "state_attributes": {
+          "result_date": {
+            "name": "Resultaatdatum"
+          },
+          "session_status": {
+            "name": "Sessiestatus"
+          }
+        }
+      },
+      "yesterday_trading_result": {
+        "name": "Handelsresultaat gisteren",
+        "state_attributes": {
+          "result_date": {
+            "name": "Resultaatdatum"
+          },
+          "session_status": {
+            "name": "Sessiestatus"
+          }
+        }
+      },
+      "yesterday_frank_slim": {
+        "name": "Frank Slim gisteren",
+        "state_attributes": {
+          "result_date": {
+            "name": "Resultaatdatum"
+          },
+          "session_status": {
+            "name": "Sessiestatus"
+          }
+        }
+      },
+      "yesterday_epex_correction": {
+        "name": "EPEX-correctie gisteren",
+        "state_attributes": {
+          "result_date": {
+            "name": "Resultaatdatum"
+          },
+          "session_status": {
+            "name": "Sessiestatus"
+          }
+        }
+      },
+      "yesterday_total": {
+        "name": "Totaal gisteren",
+        "state_attributes": {
+          "result_date": {
+            "name": "Resultaatdatum"
+          },
+          "session_status": {
+            "name": "Sessiestatus"
+          }
+        }
       },
       "total_trading_result": {
         "name": "Totaal handelsresultaat"
       },
       "total_capacity": {
         "name": "Totale batterijcapaciteit"
+      },
+      "total_current_capacity": {
+        "name": "Huidige capaciteit"
       },
       "total_max_charge_power": {
         "name": "Totaal max laadvermogen"
@@ -804,7 +994,8 @@
           "trading": "Handelen",
           "imbalance_trading": "Imbalance trading",
           "self_consumption": "Self-consumption",
-          "unknown": "Unknown"
+          "unknown": "Unknown",
+          "congestion": "Congestie"
         }
       },
       "battery_imbalance_trading_strategy": {
@@ -819,7 +1010,7 @@
         }
       },
       "battery_status": {
-        "name": "Batterijstatus",
+        "name": "Status",
         "state": {
           "status_charging": "Aan het laden",
           "status_discharging": "Aan het ontladen",
@@ -854,6 +1045,74 @@
           "charge_smart_home": "Laden (Smart Home)",
           "idle_smart_home": "Inactief (Smart Home)",
           "unknown": "Onbekend"
+        },
+        "state_attributes": {
+          "last_reported_status": {
+            "name": "Laatst gemelde status",
+            "state": {
+              "status_charging": "Aan het laden",
+              "status_discharging": "Aan het ontladen",
+              "status_idle": "Inactief",
+              "status_unreliable_data": "Onbetrouwbare data",
+              "status_offline": "Offline",
+              "status_standby": "Stand-by",
+              "separate_imbalances": "Gescheiden onbalansen",
+              "idle_full": "Inactief (Vol)",
+              "idle_price": "Inactief (Prijs)",
+              "discharge_self_consumption": "Ontladen (Zelfconsumptie)",
+              "discharge_imbalance": "Ontladen (Onbalans)",
+              "charge_imbalance": "Laden (Onbalans)",
+              "discharge_intraday": "Ontladen (Intraday)",
+              "charge_intraday": "Laden (Intraday)",
+              "idle_intraday": "Inactief (Intraday)",
+              "charge_epex": "Laden (EPEX)",
+              "discharge_epex": "Ontladen (EPEX)",
+              "idle_epex": "Inactief (EPEX)",
+              "discharge_congestion": "Ontladen (Congestie)",
+              "charge_congestion": "Laden (Congestie)",
+              "discharge_self_consumption_mixed": "Ontladen (Zelfconsumptie Gemengd)",
+              "idle_congestion": "Inactief (Congestie)",
+              "idle_empty": "Inactief (Leeg)",
+              "idle_fifteen_percent": "Inactief (15%)",
+              "idle_fifteen_percentage": "Inactief (15%)",
+              "charge_self_consumption": "Laden (Zelfconsumptie)",
+              "charge_self_consumption_mixed": "Laden (Zelfconsumptie Gemengd)",
+              "status_maintenance": "Onderhoud",
+              "status_error": "Fout",
+              "discharge_smart_home": "Ontladen (Smart Home)",
+              "charge_smart_home": "Laden (Smart Home)",
+              "idle_smart_home": "Inactief (Smart Home)"
+            }
+          },
+          "last_reported_status_seen_at": {
+            "name": "Status ontvangen op"
+          }
+        }
+      },
+      "battery_activity_status": {
+        "name": "Batterijactiviteit",
+        "state": {
+          "charging": "Aan het laden",
+          "discharging": "Aan het ontladen",
+          "standby": "Stand-by",
+          "unknown": "Onbekend"
+        }
+      },
+      "battery_connection_status": {
+        "name": "Batterijverbinding",
+        "state": {
+          "connected": "Verbonden",
+          "no_recent_data": "Geen recente gegevens",
+          "unknown": "Onbekend"
+        }
+      },
+      "battery_grid_congestion_status": {
+        "name": "Netcongestie batterij",
+        "state": {
+          "not_enrolled": "Niet aangemeld",
+          "enrolled": "Aangemeld",
+          "active": "Actief",
+          "unknown": "Onbekend"
         }
       },
       "battery_brand": {
@@ -885,9 +1144,103 @@
       },
       "battery_last_update": {
         "name": "Laatste update"
+      },
+      "finance_current_electricity_costs": {
+        "name": "Elektriciteitskosten — deze maand"
+      },
+      "finance_current_electricity_kwh": {
+        "name": "Elektriciteitsverbruik — deze maand"
+      },
+      "finance_current_gas_costs": {
+        "name": "Gaskosten — deze maand"
+      },
+      "finance_current_gas_kwh": {
+        "name": "Gasverbruik in kWh — deze maand"
+      },
+      "finance_current_gas_m3": {
+        "name": "Gasverbruik in m³ — deze maand"
+      },
+      "finance_current_feed_in_costs": {
+        "name": "Financieel resultaat teruglevering — deze maand"
+      },
+      "finance_current_feed_in_kwh": {
+        "name": "Teruggeleverde energie — deze maand"
+      },
+      "finance_current_actual_total": {
+        "name": "Werkelijke totale kosten tot laatste meterstand — deze maand"
+      },
+      "finance_current_expected_to_reading": {
+        "name": "Verwachte kosten tot laatste meterstand — deze maand"
+      },
+      "finance_current_expected_total": {
+        "name": "Verwachte totale kosten — deze maand"
+      },
+      "finance_current_expected_electricity": {
+        "name": "Verwachte elektriciteitskosten — deze maand"
+      },
+      "finance_current_expected_gas": {
+        "name": "Verwachte gaskosten — deze maand"
+      },
+      "finance_current_expected_fixed": {
+        "name": "Verwachte vaste kosten — deze maand"
+      },
+      "finance_current_expected_feed_in": {
+        "name": "Verwacht resultaat teruglevering — deze maand"
+      },
+      "finance_previous_actual_total": {
+        "name": "Werkelijke totale kosten tot laatste meterstand — vorige maand"
+      },
+      "finance_previous_expected_to_reading": {
+        "name": "Verwachte kosten tot laatste meterstand — vorige maand"
+      },
+      "finance_previous_electricity_costs": {
+        "name": "Elektriciteitskosten — vorige maand"
+      },
+      "finance_previous_electricity_kwh": {
+        "name": "Elektriciteitsverbruik — vorige maand"
+      },
+      "finance_previous_gas_costs": {
+        "name": "Gaskosten — vorige maand"
+      },
+      "finance_previous_gas_kwh": {
+        "name": "Gasverbruik in kWh — vorige maand"
+      },
+      "finance_previous_gas_m3": {
+        "name": "Gasverbruik in m³ — vorige maand"
+      },
+      "finance_previous_feed_in_costs": {
+        "name": "Financieel resultaat teruglevering — vorige maand"
+      },
+      "finance_previous_feed_in_kwh": {
+        "name": "Teruggeleverde energie — vorige maand"
+      },
+      "finance_current_readiness": {
+        "name": "Financiële brondekking — deze maand",
+        "state": {
+          "not_published": "Geen maandgegevens",
+          "contract_unverified": "Contract niet bevestigd",
+          "electricity_missing": "Elektriciteitskosten ontbreken",
+          "gas_missing": "Gaskosten ontbreken",
+          "provider_total_missing": "Leverancierstotaal ontbreekt",
+          "provider_components_present": "Leverancierscomponenten beschikbaar"
+        }
+      },
+      "finance_previous_readiness": {
+        "name": "Financiële brondekking — vorige maand",
+        "state": {
+          "not_published": "Geen maandgegevens",
+          "contract_unverified": "Contract niet bevestigd",
+          "electricity_missing": "Elektriciteitskosten ontbreken",
+          "gas_missing": "Gaskosten ontbreken",
+          "provider_total_missing": "Leverancierstotaal ontbreekt",
+          "provider_components_present": "Leverancierscomponenten beschikbaar"
+        }
       }
     },
     "binary_sensor": {
+      "tomorrow_prices_available": {
+        "name": "Elektriciteitsprijzen morgen beschikbaar"
+      },
       "smartcharging_isactivated": {
         "name": "Slim laden",
         "state_attributes": {
@@ -947,10 +1300,13 @@
         }
       },
       "smart_hvac": {
-        "name": "Slimme HVAC"
+        "name": "Slim verwarmen"
       },
       "disabled_haptic_feedback": {
         "name": "Haptische feedback uitgeschakeld"
+      },
+      "electricity_price_lowest_today": {
+        "name": "Elektriciteitsprijs is vandaag het laagst"
       },
       "battery_self_consumption_trading_allowed": {
         "name": "Zelfconsumptie handelen toegestaan"
@@ -960,9 +1316,48 @@
       },
       "smart_push_notification_price_alerts": {
         "name": "Slimme pushmeldingen prijsalerts"
+      },
+      "can_smart_charge": {
+        "name": "Kan slim laden"
+      },
+      "is_reachable": {
+        "name": "Voertuig bereikbaar"
+      },
+      "charger_is_reachable": {
+        "name": "Lader bereikbaar"
+      },
+      "is_plugged_in": {
+        "name": "Is ingeplugd"
+      },
+      "is_charging": {
+        "name": "Is aan het laden"
+      },
+      "is_fully_charged": {
+        "name": "Volledig opgeladen"
+      },
+      "smart_charging_enabled": {
+        "name": "Slim laden ingeschakeld"
+      },
+      "solar_charging_enabled": {
+        "name": "Laden op zon ingeschakeld"
+      },
+      "is_smart_charging_enabled": {
+        "name": "Is slim laden ingeschakeld"
+      },
+      "is_solar_charging_enabled": {
+        "name": "Is laden op zon ingeschakeld"
       }
     },
     "select": {
+      "battery_period_preset": {
+        "name": "Batterijrapportageperiode",
+        "state": {
+          "month_to_date": "Lopende maand",
+          "yesterday": "Gisteren",
+          "previous_month": "Vorige kalendermaand",
+          "custom": "Aangepaste datums"
+        }
+      },
       "resolution": {
         "name": "Prijs resolutie",
         "state": {
@@ -1030,11 +1425,37 @@
       "battery_mode": {
         "name": "Slimme batterijmodus",
         "state": {
+          "congestion": "Congestie",
           "imbalance_trading": "Onbalans handelen",
           "self_consumption": "Zelfconsumptie",
           "self_consumption_mix": "Zelfconsumptie Plus",
           "trading": "Handelen",
           "unknown": "Unknown"
+        },
+        "state_attributes": {
+          "change_request_effective_date": {
+            "name": "Aangevraagde wijziging ingangsdatum"
+          },
+          "is_change_request_possible": {
+            "name": "Wijziging mogelijk",
+            "state": {
+              "false": "Nee",
+              "true": "Ja"
+            }
+          },
+          "upcoming_change": {
+            "name": "Aankomende wijziging",
+            "state": {
+              "congestion": "Congestie",
+              "imbalance_trading": "Onbalans handelen",
+              "self_consumption": "Zelfconsumptie",
+              "self_consumption_mix": "Zelfconsumptie Plus",
+              "trading": "Handelen"
+            }
+          },
+          "upcoming_change_effective_date": {
+            "name": "Aankomende wijziging ingangsdatum"
+          }
         }
       },
       "battery_strategy": {
@@ -1046,6 +1467,31 @@
           "imbalance_only": "Alleen onbalans",
           "standard": "Standaard",
           "unknown": "Unknown"
+        },
+        "state_attributes": {
+          "change_request_effective_date": {
+            "name": "Aangevraagde wijziging ingangsdatum"
+          },
+          "is_change_request_possible": {
+            "name": "Wijziging mogelijk",
+            "state": {
+              "false": "Nee",
+              "true": "Ja"
+            }
+          },
+          "upcoming_change": {
+            "name": "Aankomende wijziging",
+            "state": {
+              "aggressive": "Agressief",
+              "balanced": "Gebalanceerd",
+              "conservative": "Conservatief",
+              "imbalance_only": "Alleen onbalans",
+              "standard": "Standaard"
+            }
+          },
+          "upcoming_change_effective_date": {
+            "name": "Aankomende wijziging ingangsdatum"
+          }
         }
       },
       "enode_charging_mode": {
@@ -1096,6 +1542,94 @@
       },
       "initial_charge": {
         "name": "Startniveau batterij"
+      }
+    },
+    "text": {
+      "insight_period": {
+        "name": "Inzichtperiode"
+      }
+    }
+  },
+  "issues": {
+    "stale_device": {
+      "title": "Niet meer gekoppeld Frank Energie-apparaat: {device}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Niet meer gekoppeld apparaat verwijderen?",
+            "description": "Frank Energie vermeldt **{device}** niet meer in twee volledige inventarisantwoorden. Als je dit apparaat uit Home Assistant verwijdert, verdwijnen ook de bijbehorende entiteiten. Dit kan automatiseringen beïnvloeden. Kies **Verzenden** om de actuele accountgegevens opnieuw te controleren en het apparaat uitsluitend te verwijderen als het nog steeds ontbreekt."
+          }
+        },
+        "abort": {
+          "cannot_verify": "De actuele inventaris van Frank Energie kon niet worden gecontroleerd. Er is geen apparaat verwijderd. Probeer het opnieuw na een geslaagde update.",
+          "device_restored": "Het apparaat is weer aanwezig of kan niet veilig worden verwijderd. Er is geen apparaat verwijderd."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "price_contract_unavailable": {
+      "message": "De gekozen leveringslocatie heeft geen contract voor dit energietype."
+    },
+    "prices_for_date_unavailable": {
+      "message": "De cache bevat geen volledige prijzen voor {date}. Controleer of de prijzen zijn gepubliceerd en probeer het opnieuw."
+    },
+    "battery_results_auth_required": {
+      "message": "Kies een Frank Energie-configuratie met een ingelogd account en een leveringslocatie om batterijresultaten op te vragen."
+    },
+    "battery_inventory_unavailable": {
+      "message": "De batterijlijst is niet beschikbaar. Probeer het opnieuw nadat de batterijgegevens zijn bijgewerkt."
+    },
+    "battery_period_date_only": {
+      "message": "Kies een kalenderdatum zonder tijdstip."
+    },
+    "battery_results_reversed_dates": {
+      "message": "De einddatum moet op of na de begindatum liggen."
+    }
+  },
+  "services": {
+    "get_prices_for_date": {
+      "name": "Prijzen voor een datum ophalen",
+      "description": "Geef markt- en all-inprijzen uit de cache terug voor de gekozen datum.",
+      "fields": {
+        "config_entry": {
+          "name": "Configuratie",
+          "description": "Kies de Frank Energie-configuratie waarvan je de prijzen wilt ophalen."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Kies een kalenderdatum in Europe/Amsterdam."
+        },
+        "energy_type": {
+          "name": "Energietype",
+          "description": "Kies elektriciteit of gas."
+        }
+      }
+    },
+    "get_battery_results": {
+      "name": "Resultaten van slimme batterijen ophalen",
+      "description": "Haal het handelsresultaat, de EPEX-correctie met teken en de dagelijkse sessies per batterij op voor de gekozen periode. Laat beide datums leeg om de periode van het apparaat Batterijen te gebruiken.",
+      "fields": {
+        "config_entry": {
+          "name": "Configuratie",
+          "description": "Kies de Frank Energie-configuratie waarvan je de prijzen wilt ophalen."
+        },
+        "start_date": {
+          "name": "Begindatum",
+          "description": "Eerste dag van de periode (tijdzone Europa/Amsterdam)."
+        },
+        "end_date": {
+          "name": "Einddatum",
+          "description": "Laatste dag van de periode. Kies voor één dag dezelfde begin- en einddatum."
+        }
+      }
+    }
+  },
+  "selector": {
+    "price_energy_type": {
+      "options": {
+        "electricity": "Elektriciteit",
+        "gas": "Gas"
       }
     }
   }

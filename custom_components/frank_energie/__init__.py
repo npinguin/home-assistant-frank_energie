@@ -4,27 +4,33 @@
 
 import asyncio
 import logging
-import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, time
+from collections.abc import Coroutine
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_ACCESS_TOKEN, CONF_TOKEN, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.entity import Entity
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_utc_time_change
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 from python_frank_energie import FrankEnergie
-from python_frank_energie.exceptions import AuthException
+from python_frank_energie.exceptions import AuthException, RateLimitException
 from python_frank_energie.models import UserSites
 
 from .const import (
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
     CONF_COORDINATOR,
+    CONF_RESOLUTION,
+    DEFAULT_RESOLUTION,
     DOMAIN,
     SERVICE_NAME_BATTERY_SESSIONS,
     TIMEZONE_AMSTERDAM,
@@ -35,25 +41,31 @@ from .coordinator import (
     FrankEnergieSettingsCoordinator,
     FrankEnergiePriceCoordinator,
     FrankEnergieBatteryCoordinator,
+    FrankEnergieBatterySessionCoordinator,
     FrankEnergieChargerCoordinator,
     FrankEnergiePVCoordinator,
     FrankEnergieVehicleCoordinator,
     FrankEnergieStatisticsCoordinator,
+    FrankEnergieInvoiceCoordinator,
 )
+from .device_inventory import INVENTORY_SPECS, async_identify_inventory_device
 from .exceptions import NoSuitableSitesFoundError
 from .helpers import price_cache_store
+from .rate_limit import (
+    FrankEnergieSetupData,
+    get_rate_limit_state,
+    remove_rate_limit_state,
+)
+from .services import async_setup_services
+from .smart_hvac import FrankEnergieSmartHvacCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PRICE_RELEASE_HOUR_UTC: Final[int] = 11
-# HA Core versions before the config-entry-scoped device registry API don't
-# have this method.
-_HAS_DEVICE_BY_IDENTIFIER: Final = hasattr(
-    dr.DeviceRegistry, "async_get_device_by_identifier"
-)
 
 
 @dataclass
-class FrankEnergieEntryData:
+class FrankEnergieEntryData(FrankEnergieSetupData):
     """Runtime data stored on a ConfigEntry."""
 
     coordinator: FrankEnergieCoordinator
@@ -64,18 +76,59 @@ class FrankEnergieEntryData:
     pv_coordinator: FrankEnergiePVCoordinator
     vehicle_coordinator: FrankEnergieVehicleCoordinator
     statistics_coordinator: FrankEnergieStatisticsCoordinator
-    battery_session_coordinators: dict[str, object] = field(default_factory=dict)
+    invoice_coordinator: FrankEnergieInvoiceCoordinator
+    battery_session_coordinators: dict[str, FrankEnergieBatterySessionCoordinator] = (
+        field(default_factory=dict)
+    )
+    smart_hvac_coordinator: FrankEnergieSmartHvacCoordinator | None = None
+    stale_device_absences: dict[str, int] = field(default_factory=dict)
 
 
 # Sensor must be listed separately — see _async_forward_entry_setups below.
 _DEPENDENT_PLATFORMS: list[str] = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.DATE,
     Platform.DATETIME,
     Platform.NUMBER,
     Platform.SELECT,
+    Platform.TEXT,
 ]
 PLATFORMS: list[str] = [Platform.SENSOR] + _DEPENDENT_PLATFORMS
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the actions shared by all Frank Energie config entries."""
+    async_setup_services(hass)
+    return True
+
+
+# Home Assistant awaits this hook; config-entry updates are synchronous callbacks.
+async def async_migrate_entry(  # NOSONAR(S7503)
+    hass: HomeAssistant,
+    entry: ConfigEntry[FrankEnergieEntryData],
+) -> bool:
+    """Upgrade stored options without changing credentials or entry identity."""
+    if entry.version > CONFIG_ENTRY_VERSION:
+        return False
+
+    if (
+        entry.version == CONFIG_ENTRY_VERSION
+        and entry.minor_version >= CONFIG_ENTRY_MINOR_VERSION
+    ):
+        return True
+
+    migrated_options = dict(entry.options)
+    if entry.version < CONFIG_ENTRY_VERSION:
+        migrated_options.setdefault(CONF_RESOLUTION, DEFAULT_RESOLUTION)
+
+    hass.config_entries.async_update_entry(
+        entry,
+        options=migrated_options,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+    )
+    return True
 
 
 async def async_setup_entry(
@@ -84,46 +137,8 @@ async def async_setup_entry(
 ) -> bool:
     """Set up the Frank Energie component from a config entry."""
     _LOGGER.debug("Setting up Frank Energie component for entry: %s", entry.entry_id)
-    _LOGGER.debug("Setting up Frank Energie entry: %s", entry)
-    _LOGGER.debug(
-        "Setting up Frank Energie entry data: %s",
-        {
-            key: "**REDACTED**" if key in (CONF_ACCESS_TOKEN, CONF_TOKEN) else value
-            for key, value in entry.data.items()
-        },
-    )
-    _LOGGER.debug("Setting up Frank Energie entry domain: %s", entry.domain)
-    _LOGGER.debug("Setting up Frank Energie entry unique_id: %s", entry.unique_id)
-    _LOGGER.debug("Setting up Frank Energie entry options: %s", entry.options)
     component = FrankEnergieComponent(hass, entry)
     return await component.setup()
-
-
-async def async_setup_platform(
-    hass: HomeAssistant,
-    config: dict[str, Any],
-    async_add_entities,
-) -> bool:
-    """Set up the Frank Energie sensor platform.
-    Deprecated for new development because Home Assistant encourages the use of
-    config entries and UI-driven setup.
-    """
-    warnings.warn(
-        "async_setup_platform is deprecated; use config entries instead.",
-        DeprecationWarning,
-    )
-    _LOGGER.debug("Setting up Frank Energie sensor platform")
-    timezone = hass.config.time_zone  # Get the configured time zone
-    _LOGGER.debug("Configured Time Zone: %s", timezone)
-    # Pass the timezone to a platform
-    hass.data[DOMAIN] = {
-        "timezone": timezone,
-    }
-    coordinator = hass.data[DOMAIN][CONF_COORDINATOR]
-    api = coordinator.api
-    sensor = FrankEnergieDiagnosticSensor(api)
-    async_add_entities([sensor])
-    return True
 
 
 async def async_unload_entry(
@@ -152,6 +167,129 @@ async def async_remove_entry(
     """Clean up persistent storage when a config entry is removed."""
     _LOGGER.debug("Removing entry: %s", entry.entry_id)
     await price_cache_store(hass, entry.entry_id).async_remove()
+    remove_rate_limit_state(hass, entry.entry_id)
+    from .usage_statistics import remove_import_lock
+
+    remove_import_lock(hass, entry)
+
+
+def _is_unused_service_device(
+    hass: HomeAssistant,
+    entry: ConfigEntry[FrankEnergieEntryData],
+    device_entry: dr.DeviceEntry,
+) -> bool:
+    """Permit deletion only for an unreferenced, entry-owned service device."""
+    if (
+        entry.domain != DOMAIN
+        or device_entry.config_entry_id != entry.entry_id
+        or device_entry.entry_type is not dr.DeviceEntryType.SERVICE
+        or device_entry.connections
+        or len(device_entry.identifiers) != 1
+    ):
+        return False
+
+    domain, identifier = next(iter(device_entry.identifiers))
+    if domain != DOMAIN or not (
+        identifier == entry.entry_id or identifier.startswith(f"{entry.entry_id}_")
+    ):
+        return False
+
+    registry = dr.async_get(hass)
+    if (
+        registry.async_get(
+            device_entry.id,
+            include_child_devices=False,
+            include_composite_devices=False,
+        )
+        is not device_entry
+    ):
+        return False
+
+    if er.async_entries_for_device(
+        er.async_get(hass), device_entry.id, include_disabled_entities=True
+    ):
+        return False
+
+    return not (
+        any(device.via_device_id == device_entry.id for device in registry.devices)
+        or dr.async_entries_for_parent_device(registry, device_entry.id)
+    )
+
+
+def _is_device_removal_safe(
+    hass: HomeAssistant,
+    entry: ConfigEntry[FrankEnergieEntryData],
+    device_entry: dr.DeviceEntry,
+) -> bool:
+    """Validate two absences using owned provider identities and device kinds."""
+    if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is None:
+        return False
+
+    identified = async_identify_inventory_device(hass, entry, device_entry)
+    if identified is None:
+        return False
+
+    kind, identifier = identified
+    runtime_data = entry.runtime_data
+    coordinator = getattr(
+        runtime_data, INVENTORY_SPECS[kind].coordinator_attribute, None
+    )
+    if coordinator is None:
+        return False
+    return (
+        coordinator.last_update_success
+        and coordinator.verified_inventory_ids is not None
+        and identifier not in coordinator.verified_inventory_ids
+        and runtime_data.stale_device_absences.get(f"{kind}:{device_entry.id}", 0) >= 2
+    )
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant,
+    entry: ConfigEntry[FrankEnergieEntryData],
+    device_entry: dr.DeviceEntry,
+) -> bool:
+    """Allow empty service groups and require live evidence for hardware removal.
+
+    Service devices are removable only without entities or dependent devices.
+    Physical hardware still needs two confirmed absences and a fresh inventory
+    before Home Assistant may delete it. This hook never deletes devices itself.
+    """
+    if device_entry.entry_type is dr.DeviceEntryType.SERVICE:
+        return _is_unused_service_device(hass, entry, device_entry)
+
+    if not _is_device_removal_safe(hass, entry, device_entry):
+        return False
+
+    identified = async_identify_inventory_device(hass, entry, device_entry)
+    if identified is None or entry.runtime_data is None:
+        return False
+    kind, _ = identified
+    runtime_data = entry.runtime_data
+    coordinator = getattr(
+        runtime_data, INVENTORY_SPECS[kind].coordinator_attribute, None
+    )
+    if coordinator is None:
+        return False
+    previous_inventory = coordinator.verified_inventory_ids
+    previous_site_reference = coordinator.site_reference
+    try:
+        await coordinator.async_refresh()
+    except Exception:  # noqa: BLE001 - a failed refresh must deny removal
+        _LOGGER.warning("Unable to revalidate hardware inventory for removal")
+        return False
+
+    current_device = dr.async_get(hass).async_get(device_entry.id)
+    if (
+        current_device is None
+        or async_identify_inventory_device(hass, entry, current_device) != identified
+        or current_device.config_entry_id != device_entry.config_entry_id
+        or entry.runtime_data is not runtime_data
+        or coordinator.site_reference != previous_site_reference
+        or coordinator.verified_inventory_ids is previous_inventory
+    ):
+        return False
+    return _is_device_removal_safe(hass, entry, current_device)
 
 
 class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
@@ -221,7 +359,11 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
         self.entry.async_on_unload(unsub)
 
     async def setup(self) -> bool:
-        """Set up the Frank Energie component from a config entry."""
+        """Initialize coordinators and load the platforms for this config entry.
+
+        Refresh settings first. Start Smart Heating polling for authenticated
+        entries with a selected delivery site.
+        """
         _LOGGER.debug("Setting up Frank Energie component")
 
         # For backwards compatibility, update the unique ID
@@ -234,14 +376,9 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
         # per-battery / per-charger child devices link to via `via_device_id`.
         device_registry = dr.async_get(self.hass)
         identifier = (DOMAIN, f"{self.entry.entry_id}_{SERVICE_NAME_BATTERY_SESSIONS}")
-        if _HAS_DEVICE_BY_IDENTIFIER:
-            device = device_registry.async_get_device_by_identifier(
-                identifier, config_entry_id=self.entry.entry_id
-            )
-        else:
-            # Older HA Core: fall back to the deprecated lookup so setup
-            # doesn't crash.
-            device = device_registry.async_get_device(identifiers={identifier})
+        device = device_registry.async_get_device_by_identifier(
+            identifier, config_entry_id=self.entry.entry_id
+        )
 
         if device:
             device_registry.async_remove_device(device.id)
@@ -277,35 +414,48 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
         statistics_coordinator = FrankEnergieStatisticsCoordinator(
             self.hass, self.entry, api, settings_coordinator
         )
-
-        # Awaiting the site reference selection using settings coordinator
-        await self._select_site_reference(settings_coordinator)
-
-        # Make runtime data available before refreshes, so diagnostics, services,
-        # and error paths can resolve the coordinators during setup.
-        await self._save_coordinator_to_hass_data(
-            settings_coordinator,
-            price_coordinator,
-            battery_coordinator,
-            charger_coordinator,
-            pv_coordinator,
-            vehicle_coordinator,
-            statistics_coordinator,
+        invoice_coordinator = FrankEnergieInvoiceCoordinator(
+            self.hass, self.entry, api, settings_coordinator
         )
 
         try:
-            # settings_coordinator refreshes first; the other six only read its
-            # data and not each other's, so they refresh concurrently.
+            await self._select_site_reference(settings_coordinator)
+
+            # Runtime is published before concurrent refreshes and platform setup.
+            await self._save_coordinator_to_hass_data(
+                settings_coordinator,
+                price_coordinator,
+                battery_coordinator,
+                charger_coordinator,
+                pv_coordinator,
+                vehicle_coordinator,
+                statistics_coordinator,
+                invoice_coordinator,
+            )
+
+            # The other coordinators can refresh concurrently once settings are ready.
             _LOGGER.debug("Performing initial refresh for sub-coordinators")
             await settings_coordinator.async_config_entry_first_refresh()
-            await asyncio.gather(
+            refreshes = [
                 price_coordinator.async_config_entry_first_refresh(),
                 statistics_coordinator.async_config_entry_first_refresh(),
+                invoice_coordinator.async_refresh(),
                 battery_coordinator.async_config_entry_first_refresh(),
                 charger_coordinator.async_config_entry_first_refresh(),
                 pv_coordinator.async_config_entry_first_refresh(),
                 vehicle_coordinator.async_config_entry_first_refresh(),
-            )
+            ]
+            if api.is_authenticated and (
+                site_reference := settings_coordinator.site_reference
+            ):
+                smart_hvac_coordinator = FrankEnergieSmartHvacCoordinator(
+                    self.hass, self.entry, api, site_reference
+                )
+                self.entry.runtime_data.smart_hvac_coordinator = smart_hvac_coordinator
+                refreshes.append(
+                    smart_hvac_coordinator.async_config_entry_first_refresh()
+                )
+            await self._async_refresh_coordinators(refreshes)
 
             # Forward entry setups to platforms
             _LOGGER.debug("Forwarding entry setups to platforms")
@@ -316,10 +466,32 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
             _LOGGER.debug("Scheduling aligned updates for price coordinator")
             await self._schedule_aligned_updates(price_coordinator)
             return True
-        except Exception:
-            if DOMAIN in self.hass.data:
-                self.hass.data[DOMAIN].pop(self.entry.entry_id, None)
-            self.entry.runtime_data = None
+        except BaseException as err:
+            # Failed or cancelled setup must not publish a partial runtime.
+            # Keep server-provided cooldowns in the entry-scoped rate-limit store.
+            self.hass.data.setdefault(DOMAIN, {}).pop(self.entry.entry_id, None)
+            if hasattr(self.entry, "runtime_data"):
+                del self.entry.runtime_data
+            if isinstance(err, RateLimitException):
+                raise ConfigEntryNotReady("Frank Energie API rate limited") from None
+            raise
+
+    async def _async_refresh_coordinators(
+        self, refreshes: list[Coroutine[Any, Any, None]]
+    ) -> None:
+        """Cancel and await every initial refresh on failure or cancellation."""
+        tasks = [
+            self.hass.async_create_task(refresh, f"{DOMAIN} initial refresh")
+            for refresh in refreshes
+        ]
+        try:
+            await asyncio.gather(*tasks)
+        except BaseException:
+            # gather() propagates first errors without cancelling other tasks.
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             raise
 
     def _update_unique_id(self) -> None:
@@ -376,12 +548,12 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
             # Controleer of de titel correct is gegenereerd
             if not isinstance(title, str):
                 _LOGGER.warning(
-                    "Failed to generate title for the site reference: %s",
-                    site_reference,
+                    "Failed to generate a delivery site title for entry %s",
+                    self.entry.entry_id,
                 )
                 return
 
-            _LOGGER.debug("Site reference: %s, Title: %s", site_reference, title)
+            _LOGGER.debug("Selected delivery site for entry %s", self.entry.entry_id)
             # Update entry data and title using async_update_entry method
             self.hass.config_entries.async_update_entry(
                 self.entry,
@@ -397,14 +569,21 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
 
         try:
             # Haal de 'UserSites' gegevens op van de coordinator API
-            user_sites_data: UserSites = await coordinator.api.UserSites()
+            user_sites_data: UserSites = await coordinator.async_api_call(
+                "UserSites", coordinator.api.UserSites
+            )
         except AuthException:
+            coordinator.rate_limits.check_authentication_recovery()
             _LOGGER.debug(
                 "Authentication failed during site fetch, attempting token renewal"
             )
             try:
                 await coordinator._try_renew_token()
-                user_sites_data = await coordinator.api.UserSites()
+                user_sites_data = await coordinator.async_api_call(
+                    "UserSites", coordinator.api.UserSites
+                )
+            except RateLimitException:
+                raise
             except Exception as renew_ex:
                 _LOGGER.exception("Token renewal failed during setup: %s", renew_ex)
                 raise ConfigEntryAuthFailed from renew_ex
@@ -439,7 +618,7 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
 
         reference = str(getattr(selected_site, "reference", user_sites_data.reference))
 
-        _LOGGER.debug("Generated title: %s for site reference: %s", title, reference)
+        _LOGGER.debug("Generated delivery site title for entry %s", self.entry.entry_id)
         return reference, title
 
     async def _async_forward_entry_setups(self) -> None:
@@ -462,8 +641,16 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
                 self.entry, _DEPENDENT_PLATFORMS
             )
             _LOGGER.debug("Successfully forwarded entry setups to platforms")
-        except Exception as e:
-            _LOGGER.error("Error forwarding entry setups to platforms: %s", str(e))
+        except BaseException:
+            # The sensor platform may have loaded before a dependent one fails.
+            # Restore the platform lifecycle without masking the original error.
+            try:
+                if not await self.hass.config_entries.async_unload_platforms(
+                    self.entry, PLATFORMS
+                ):
+                    _LOGGER.error("Partial platform setup rollback was refused")
+            except Exception:
+                _LOGGER.error("Failed to roll back partial platform setup")
             raise
 
     async def _save_coordinator_to_hass_data(
@@ -475,6 +662,7 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
         pv_coordinator: FrankEnergiePVCoordinator,
         vehicle_coordinator: FrankEnergieVehicleCoordinator,
         statistics_coordinator: FrankEnergieStatisticsCoordinator,
+        invoice_coordinator: FrankEnergieInvoiceCoordinator,
     ) -> None:
         """Save the coordinators to the Home Assistant data."""
         _LOGGER.debug("Saving coordinators to Home Assistant data (entry.runtime_data)")
@@ -484,6 +672,7 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
         }
 
         self.entry.runtime_data = FrankEnergieEntryData(
+            rate_limits=get_rate_limit_state(self.hass, self.entry),
             coordinator=price_coordinator,
             settings_coordinator=settings_coordinator,
             price_coordinator=price_coordinator,
@@ -492,6 +681,7 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
             pv_coordinator=pv_coordinator,
             vehicle_coordinator=vehicle_coordinator,
             statistics_coordinator=statistics_coordinator,
+            invoice_coordinator=invoice_coordinator,
         )
 
     def _remove_entry_from_hass_data(self) -> None:
@@ -500,44 +690,3 @@ class FrankEnergieComponent:  # pylint: disable=too-few-public-methods
         self.hass.data[DOMAIN].pop(
             self.entry.entry_id, None
         )  # Ensure no KeyError if entry_id does not exist
-
-
-class FrankEnergieDiagnosticSensor(Entity):
-    """Class representing the Frank Energie diagnostic sensor."""
-
-    def __init__(self, frank_energie: FrankEnergie) -> None:
-        """Initialize the sensor."""
-        self._frank_energie = frank_energie
-        self._state: str | None = None
-
-    @property
-    def name(self) -> str:
-        """Return the name of the sensor."""
-        # return "Frank Energie Diagnostic Sensor"
-        return "frank_energie_diagnostic_sensor"
-
-    @property
-    def state(self) -> str | None:
-        """Return the sensor state."""
-        return self._state
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """Return optional state attributes."""
-        return {}
-
-    async def async_update(self) -> None:
-        """Fetch latest state from the Frank Energie API."""
-        _LOGGER.debug("Updating FrankEnergieDiagnosticSensor")
-        # Implement the logic to update the sensor state
-        # You can use the FrankEnergie API client instance (self._frank_energie)
-        # to fetch diagnostic data and update the sensor state accordingly
-        try:
-            self._state = await self._frank_energie.get_diagnostic_data()
-        except Exception as err:
-            # Handle specific exceptions and raise more descriptive ones if necessary
-            _LOGGER.exception("Failed to update diagnostic sensor: %s", str(err))
-            self._state = "error"
-            raise ValueError(
-                f"Failed to update FrankEnergieDiagnosticSensor: {str(err)}"
-            ) from err

@@ -2,7 +2,24 @@
 
 This document describes the architecture of the Frank Energie Home Assistant integration.
 
-The integration follows Home Assistant best practices and is built around a central coordinator that manages all API communication, caching, event generation, and entity updates.
+The integration uses separate coordinators for prices, settings, statistics, invoices, batteries, chargers, vehicles, and PV systems. They share one API client per config entry while keeping their polling and availability independent.
+
+## Monthly financial insights
+
+The statistics coordinator fetches authenticated `MonthInsights` for the
+selected delivery site and the current Amsterdam calendar month. When the
+selected-site contract segments are known, the existing Costs device exposes
+seven electricity and/or seven gas sensors. All use the same cached response.
+The source ID must end in the requested `|YYYY-MM` suffix; the opaque prefix
+is never exposed in entity attributes or logs. Retained values are isolated
+by config entry, site, and month and preserve their original retrieval time.
+
+**Draft limitation:** `python-frank-energie==2026.11.13` synthesizes `0.0`
+for null/missing numeric values and fails to parse missing meter-reading dates.
+Until upstream parsing preserves null-versus-zero, zero amounts are unavailable
+rather than displayed as verified values. This deliberately leaves valid zeros
+unavailable and requires an SDK fix before this feature is merge-ready.
+The existing MonthSummary and invoice sensors remain unchanged.
 
 ## High-Level Architecture
 
@@ -45,6 +62,19 @@ Responsibilities:
 
 The integration does not support YAML configuration.
 
+### Setup lifecycle
+
+Config-entry setup refreshes settings first, then fetches prices, statistics,
+battery, charger, PV, vehicle and (when enabled) Smart HVAC data concurrently.
+If initial setup fails or is cancelled, all outstanding refresh tasks are
+cancelled and awaited before propagating the original error. A failure while
+forwarding platforms triggers rollback of already forwarded platforms.
+
+After failed setup, `entry.runtime_data` and the per-entry coordinator alias
+are cleared. Home Assistant owns successful unload cleanup and registered
+callbacks; a refused unload retains its active runtime. Importing this
+integration does not alter the host Windows event-loop policy.
+
 ### Coordinator
 
 The coordinator is the central component of the integration.
@@ -70,6 +100,20 @@ Responsibilities include:
 All entities obtain their state from coordinator data.
 
 Entities should never communicate directly with the API.
+
+Invoices have their own coordinator so a billing rate limit cannot make monthly
+totals or usage unavailable. Invoice-derived cost sensors retain their existing
+unique IDs and service devices. Monthly cost sensors can listen to invoice
+updates for optional period descriptions without depending on invoice
+availability for their values.
+
+`rate_limit.py` guards public API method calls using the library's typed
+`RateLimitException`. Cooldowns belong to a config entry and resource; token
+renewal and silent-login cooldowns also gate that entry's subsequent authenticated coordinator polls.
+Only this small, in-memory state is retained outside `entry.runtime_data`,
+because Home Assistant deletes runtime data during unload. This preserves
+server deadlines across reloads and setup retries without retaining obsolete
+coordinators. Removing a config entry removes its cooldown state.
 
 ## API Layer
 
@@ -153,6 +197,22 @@ Examples:
 - PV entities
 
 This allows the integration to adapt automatically to account capabilities.
+
+### Smart Battery sensor identity
+
+Per-battery inventory, settings and summary sensors resolve current data by
+provider battery ID, not list position. Unique IDs combine the config-entry ID,
+a digest of the battery ID and the sensor key. Supported sensors register even
+when summary or settings data is temporarily missing. The existing inventory
+listener discovers new and returning batteries without requesting extra data.
+Removed or missing data makes the corresponding sensor unavailable.
+
+Legacy index-based registry entries are migrated in place only when their
+config-entry and device ownership are verified and there is exactly one
+candidate. Ambiguous entries are retained rather than deleted or guessed;
+no additional sensor is registered for that ambiguous legacy identity. Existing
+entity IDs and user registry settings are preserved by the in-place update.
+The optional status sensors retain the installed-SDK capability gate.
 
 ## Entity Platforms
 

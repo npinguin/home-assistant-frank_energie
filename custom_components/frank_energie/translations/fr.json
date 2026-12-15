@@ -3,15 +3,18 @@
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured%]",
       "reauth_successful": "[%key:common::config_flow::abort::reauth_successful%]",
+      "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]",
       "single_instance_allowed": "[%key:common::config_flow::abort::single_instance_allowed%]"
     },
     "error": {
+      "rate_limited": "Frank Energie reçoit trop de requêtes. Veuillez patienter et réessayer plus tard.",
       "connection_error": "Erreur de connexion à l'API Frank Energie.",
       "invalid_auth": "Identifiants refusés, veuillez vérifier votre nom d'utilisateur et votre mot de passe.",
       "no_delivery_sites": "Aucun site de livraison trouvé pour ce compte.",
       "no_suitable_sites": "Aucun site de livraison approprié trouvé. Vérifiez que votre compte dispose de contrats de livraison actifs.",
       "site_retrieval_failed": "Erreur lors de la récupération des sites de livraison. Veuillez réessayer plus tard.",
-      "unknown_error": "Une erreur inconnue s'est produite. Consultez les journaux pour plus de détails."
+      "unknown_error": "Une erreur inconnue s'est produite. Consultez les journaux pour plus de détails.",
+      "wrong_account": "Ce compte n’a pas accès au site de livraison configuré. Connectez-vous avec le compte associé à cette configuration."
     },
     "flow_title": "Frank Energie",
     "step": {
@@ -89,6 +92,9 @@
     "frank_energie_usage": {
       "name": "Frank Energie - Consommation"
     },
+    "frank_energie_smart_heating": {
+      "name": "Frank Energie - Chauffage intelligent"
+    },
     "frank_energie_user": {
       "name": "Frank Energie - Utilisateur"
     },
@@ -100,7 +106,18 @@
     }
   },
   "entity": {
+    "date": {
+      "battery_period_start": {
+        "name": "Date de début de la période"
+      },
+      "battery_period_end": {
+        "name": "Date de fin de la période"
+      }
+    },
     "binary_sensor": {
+      "tomorrow_prices_available": {
+        "name": "Prix de l’électricité de demain disponibles"
+      },
       "battery_self_consumption_trading_allowed": {
         "name": "Trading en autoconsommation autorisé"
       },
@@ -110,11 +127,14 @@
       "disabled_haptic_feedback": {
         "name": "Retour haptique désactivé"
       },
+      "electricity_price_lowest_today": {
+        "name": "Prix de l’électricité au plus bas aujourd’hui"
+      },
       "smart_feed_in": {
         "name": "Injection Intelligente"
       },
       "smart_hvac": {
-        "name": "Chauffage Intelligent"
+        "name": "Chauffage intelligent"
       },
       "smart_push_notification_price_alerts": {
         "name": "Alertes de prix par notification push"
@@ -173,6 +193,36 @@
             "name": "Utilisateur créé le"
           }
         }
+      },
+      "can_smart_charge": {
+        "name": "Peut recharger intelligemment"
+      },
+      "is_reachable": {
+        "name": "Véhicule joignable"
+      },
+      "charger_is_reachable": {
+        "name": "Chargeur joignable"
+      },
+      "is_plugged_in": {
+        "name": "Branché"
+      },
+      "is_charging": {
+        "name": "En charge"
+      },
+      "is_fully_charged": {
+        "name": "Complètement chargé"
+      },
+      "smart_charging_enabled": {
+        "name": "Recharge intelligente activée"
+      },
+      "solar_charging_enabled": {
+        "name": "Recharge solaire activée"
+      },
+      "is_smart_charging_enabled": {
+        "name": "Recharge intelligente activée"
+      },
+      "is_solar_charging_enabled": {
+        "name": "Recharge solaire activée"
       }
     },
     "button": {
@@ -218,14 +268,49 @@
       }
     },
     "select": {
+      "battery_period_preset": {
+        "name": "Période du rapport de batterie",
+        "state": {
+          "month_to_date": "Mois en cours",
+          "yesterday": "Hier",
+          "previous_month": "Mois civil précédent",
+          "custom": "Dates personnalisées"
+        }
+      },
       "battery_mode": {
         "name": "Mode de batterie intelligente",
         "state": {
+          "congestion": "Congestion",
           "imbalance_trading": "Trading d'équilibrage",
           "self_consumption": "Autoconsommation",
           "self_consumption_mix": "Autoconsommation Plus",
           "trading": "Trading",
           "unknown": "Inconnu"
+        },
+        "state_attributes": {
+          "change_request_effective_date": {
+            "name": "Date d'effet de la demande de modification"
+          },
+          "is_change_request_possible": {
+            "name": "Modification possible",
+            "state": {
+              "false": "Non",
+              "true": "Oui"
+            }
+          },
+          "upcoming_change": {
+            "name": "Modification à venir",
+            "state": {
+              "congestion": "Congestion",
+              "imbalance_trading": "Trading d'équilibrage",
+              "self_consumption": "Autoconsommation",
+              "self_consumption_mix": "Autoconsommation Plus",
+              "trading": "Trading"
+            }
+          },
+          "upcoming_change_effective_date": {
+            "name": "Date d'effet de la modification à venir"
+          }
         }
       },
       "battery_strategy": {
@@ -237,6 +322,31 @@
           "imbalance_only": "Équilibrage uniquement",
           "standard": "Standard",
           "unknown": "Inconnu"
+        },
+        "state_attributes": {
+          "change_request_effective_date": {
+            "name": "Date d'effet de la demande de modification"
+          },
+          "is_change_request_possible": {
+            "name": "Modification possible",
+            "state": {
+              "false": "Non",
+              "true": "Oui"
+            }
+          },
+          "upcoming_change": {
+            "name": "Modification à venir",
+            "state": {
+              "aggressive": "Agressive",
+              "balanced": "Équilibrée",
+              "conservative": "Conservatrice",
+              "imbalance_only": "Équilibrage uniquement",
+              "standard": "Standard"
+            }
+          },
+          "upcoming_change_effective_date": {
+            "name": "Date d'effet de la modification à venir"
+          }
         }
       },
       "resolution": {
@@ -312,6 +422,124 @@
       }
     },
     "sensor": {
+      "battery_period_length": {
+        "name": "Durée de la période"
+      },
+      "month_insights_electricity_expected_costs": {
+        "name": "Coût prévu de l’électricité (MonthInsights)"
+      },
+      "month_insights_electricity_actual_usage": {
+        "name": "Consommation réelle d’électricité (MonthInsights)"
+      },
+      "month_insights_electricity_actual_average_unit_price": {
+        "name": "Prix unitaire réel moyen de l’électricité (MonthInsights)"
+      },
+      "month_insights_electricity_actual_costs": {
+        "name": "Coût réel de l’électricité (MonthInsights)"
+      },
+      "month_insights_electricity_expected_usage": {
+        "name": "Consommation prévue d’électricité (MonthInsights)"
+      },
+      "month_insights_electricity_expected_average_unit_price": {
+        "name": "Prix unitaire prévu moyen de l’électricité (MonthInsights)"
+      },
+      "month_insights_electricity_expected_costs_comparison": {
+        "name": "Comparaison du coût prévu de l’électricité (MonthInsights)"
+      },
+      "month_insights_gas_expected_costs": {
+        "name": "Coût prévu du gaz (MonthInsights)"
+      },
+      "month_insights_gas_actual_usage": {
+        "name": "Consommation réelle de gaz (MonthInsights)"
+      },
+      "month_insights_gas_actual_average_unit_price": {
+        "name": "Prix unitaire réel moyen du gaz (MonthInsights)"
+      },
+      "month_insights_gas_actual_costs": {
+        "name": "Coût réel du gaz (MonthInsights)"
+      },
+      "month_insights_gas_expected_usage": {
+        "name": "Consommation prévue de gaz (MonthInsights)"
+      },
+      "month_insights_gas_expected_average_unit_price": {
+        "name": "Prix unitaire prévu moyen du gaz (MonthInsights)"
+      },
+      "month_insights_gas_expected_costs_comparison": {
+        "name": "Comparaison du coût prévu du gaz (MonthInsights)"
+      },
+      "smart_hvac_device_count": {
+        "name": "Appareils associés"
+      },
+      "smart_hvac_profile_created_at": {
+        "name": "Création du profil de chauffage intelligent",
+        "state_attributes": {
+          "available_in_country": {
+            "name": "Disponible dans le pays"
+          },
+          "available_on_site": {
+            "name": "Disponible sur le site de livraison"
+          },
+          "has_accepted_terms": {
+            "name": "Conditions acceptées"
+          }
+        }
+      },
+      "smart_hvac_connection_requests": {
+        "name": "Demandes d’association de chauffage intelligent (compte)",
+        "state_attributes": {
+          "requests": {
+            "name": "Détails des demandes d’association"
+          }
+        }
+      },
+      "smart_hvac_equipment": {
+        "name": "Appareil",
+        "state_attributes": {
+          "brand": {
+            "name": "Marque"
+          },
+          "model": {
+            "name": "Modèle"
+          },
+          "device_type": {
+            "name": "Type d’appareil"
+          },
+          "provider": {
+            "name": "Fournisseur"
+          },
+          "created_at": {
+            "name": "Date de création"
+          },
+          "updated_at": {
+            "name": "Date de mise à jour"
+          },
+          "needs_reauthentication": {
+            "name": "Réauthentification requise"
+          }
+        }
+      },
+      "smart_hvac_operational_status": {
+        "name": "État opérationnel"
+      },
+      "smart_hvac_steering_status": {
+        "name": "État du pilotage",
+        "state": {
+          "active": "Actif",
+          "inactive": "Inactif"
+        }
+      },
+      "smart_hvac_operational_status_timestamp": {
+        "name": "Horodatage de l’état opérationnel"
+      },
+      "smart_hvac_first_session_date": {
+        "name": "Date de la première session"
+      },
+      "smart_hvac_last_session_date": {
+        "name": "Date de la dernière session"
+      },
+      "smart_hvac_total_result": {
+        "name": "Économies totales"
+      },
       "ean": {
         "name": "EAN (Energy Account Number)"
       },
@@ -421,10 +649,10 @@
         "name": "Date de début du contrat"
       },
       "costs_electricity_yesterday": {
-        "name": "Coût électricité hier"
+        "name": "Coûts électricité"
       },
       "costs_gas_yesterday": {
-        "name": "Coût gaz hier"
+        "name": "Coûts gaz"
       },
       "costs_per_day_till_now_this_month": {
         "name": "Coût par jour ce mois-ci jusqu'à aujourd'hui"
@@ -462,7 +690,7 @@
         "name": "Prix actuel de la TVA sur l'électricité"
       },
       "delivered_feed_in_yesterday": {
-        "name": "Électricité injectée hier"
+        "name": "Injection électricité"
       },
       "delivery_end_date": {
         "name": "Date de fin de livraison"
@@ -597,7 +825,7 @@
         "name": "Nom complet"
       },
       "gains_feed_in_yesterday": {
-        "name": "Gains de l'injection hier"
+        "name": "Rémunération injection"
       },
       "gas_contract_status": {
         "name": "Statut du contrat de gaz",
@@ -666,11 +894,11 @@
       "gas_tax_markup": {
         "name": "Prix actuel du gaz, taxes et majoration comprises"
       },
-      "gas_tax_only": {
-        "name": "Taxe actuelle sur le gaz uniquement"
+      "gas_energy_tax": {
+        "name": "Taxe énergétique actuelle sur le gaz (TVA incluse)"
       },
-      "gas_tax_vat": {
-        "name": "Prix actuel de la TVA sur le gaz"
+      "gas_market_vat": {
+        "name": "TVA actuelle sur le prix du marché du gaz"
       },
       "gas_today_avg_all_in": {
         "name": "Prix moyen du gaz aujourd'hui (Tout compris)"
@@ -714,10 +942,15 @@
       "last_meter_reading_date": {
         "name": "Date de dernière relève de compteur"
       },
+      "meter_reading_day_completeness": {
+        "name": "Complétude du dernier jour de relevé"
+      },
       "meter_type": {
         "name": "Type de compteur",
         "state": {
-          "slm": "Compteur intelligent"
+          "slm": "Compteur intelligent",
+          "smr1": "SMR1",
+          "smr3": "SMR3"
         }
       },
       "phone_number": {
@@ -729,7 +962,8 @@
       "proposition_type": {
         "name": "Type d'offre",
         "state": {
-          "dynamic": "Dynamique"
+          "dynamic": "Dynamique",
+          "model": "Modèle"
         }
       },
       "pv_operational_status": {
@@ -798,16 +1032,13 @@
         "name": "Nombre d'arbres"
       },
       "usage_electricity_yesterday": {
-        "name": "Consommation électricité hier"
+        "name": "Consommation électricité"
       },
       "usage_gas_yesterday": {
-        "name": "Consommation gaz hier"
+        "name": "Consommation gaz"
       },
       "vehicle_name": {
         "name": "Nom du véhicule"
-      },
-      "costs_electricity_this_month": {
-        "name": "Coût électricité ce mois-ci"
       },
       "elec_lowest_4p": {
         "name": "Prix moyen le plus bas de l'électricité (4 périodes)"
@@ -839,14 +1070,8 @@
       "charger_model": {
         "name": "Modèle"
       },
-      "can_smart_charge": {
-        "name": "Peut recharger intelligemment"
-      },
       "charge_capacity": {
         "name": "Capacité de charge"
-      },
-      "is_plugged_in": {
-        "name": "Branché"
       },
       "power_delivery_state": {
         "name": "État d'alimentation",
@@ -859,33 +1084,22 @@
           "plugged_in_stopped": "Branché : arrêté",
           "plugged_in_initializing": "Branché : initialisation",
           "plugged_in_complete": "Branché : terminé",
+          "plugged_in_fault": "Branché : défaut",
           "unknown": "Inconnu",
           "error": "Erreur"
         }
       },
-      "charger_is_reachable": {
-        "name": "Chargeur joignable"
-      },
-      "is_reachable": {
-        "name": "Véhicule joignable"
-      },
-      "is_charging": {
-        "name": "En charge"
-      },
       "charge_rate": {
         "name": "Vitesse de charge"
-      },
-      "is_smart_charging_enabled": {
-        "name": "Recharge intelligente activée"
-      },
-      "is_solar_charging_enabled": {
-        "name": "Recharge solaire activée"
       },
       "total_batteries": {
         "name": "Nombre total de batteries"
       },
       "battery_capacity": {
         "name": "Capacité de la batterie"
+      },
+      "battery_current_capacity": {
+        "name": "Capacité actuelle"
       },
       "battery_level": {
         "name": "Niveau de la batterie"
@@ -902,15 +1116,6 @@
       "charge_last_updated": {
         "name": "Charge mise à jour le"
       },
-      "is_fully_charged": {
-        "name": "Complètement chargé"
-      },
-      "smart_charging_enabled": {
-        "name": "Recharge intelligente activée"
-      },
-      "solar_charging_enabled": {
-        "name": "Recharge solaire activée"
-      },
       "last_seen": {
         "name": "Vu pour la dernière fois"
       },
@@ -919,6 +1124,27 @@
       },
       "deadline": {
         "name": "Heure de départ"
+      },
+      "charging_hour_monday": {
+        "name": "Heure de départ lundi"
+      },
+      "charging_hour_tuesday": {
+        "name": "Heure de départ mardi"
+      },
+      "charging_hour_wednesday": {
+        "name": "Heure de départ mercredi"
+      },
+      "charging_hour_thursday": {
+        "name": "Heure de départ jeudi"
+      },
+      "charging_hour_friday": {
+        "name": "Heure de départ vendredi"
+      },
+      "charging_hour_saturday": {
+        "name": "Heure de départ samedi"
+      },
+      "charging_hour_sunday": {
+        "name": "Heure de départ dimanche"
       },
       "charge_settings_id": {
         "name": "ID des paramètres de charge"
@@ -940,9 +1166,6 @@
       },
       "intervention_title": {
         "name": "Titre de l'intervention"
-      },
-      "device_id": {
-        "name": "ID de l'appareil"
       },
       "period_start_date": {
         "name": "Date de début de période"
@@ -969,13 +1192,68 @@
         "name": "Bonus Frank Slim de la période"
       },
       "daily_trading_result": {
-        "name": "Résultat de trading d'hier"
+        "name": "Résultat d'hier",
+        "state_attributes": {
+          "result_date": {
+            "name": "Date du résultat"
+          },
+          "session_status": {
+            "name": "Statut de la session"
+          }
+        }
+      },
+      "yesterday_trading_result": {
+        "name": "Résultat des transactions d’hier",
+        "state_attributes": {
+          "result_date": {
+            "name": "Date du résultat"
+          },
+          "session_status": {
+            "name": "Statut de la session"
+          }
+        }
+      },
+      "yesterday_frank_slim": {
+        "name": "Frank Slim d’hier",
+        "state_attributes": {
+          "result_date": {
+            "name": "Date du résultat"
+          },
+          "session_status": {
+            "name": "Statut de la session"
+          }
+        }
+      },
+      "yesterday_epex_correction": {
+        "name": "Correction EPEX d’hier",
+        "state_attributes": {
+          "result_date": {
+            "name": "Date du résultat"
+          },
+          "session_status": {
+            "name": "Statut de la session"
+          }
+        }
+      },
+      "yesterday_total": {
+        "name": "Total d’hier",
+        "state_attributes": {
+          "result_date": {
+            "name": "Date du résultat"
+          },
+          "session_status": {
+            "name": "Statut de la session"
+          }
+        }
       },
       "total_trading_result": {
         "name": "Résultat de trading total"
       },
       "total_capacity": {
         "name": "Capacité totale de la batterie"
+      },
+      "total_current_capacity": {
+        "name": "Capacité actuelle"
       },
       "total_max_charge_power": {
         "name": "Puissance de charge maximale totale"
@@ -992,6 +1270,7 @@
       "battery_mode": {
         "name": "Mode de batterie",
         "state": {
+          "congestion": "Congestion",
           "imbalance_trading": "Trading d'équilibrage",
           "self_consumption": "Autoconsommation",
           "self_consumption_mix": "Autoconsommation Plus",
@@ -1011,7 +1290,7 @@
         }
       },
       "battery_status": {
-        "name": "Statut de la batterie",
+        "name": "Statut",
         "state": {
           "status_charging": "En charge",
           "status_discharging": "En décharge",
@@ -1046,6 +1325,74 @@
           "charge_smart_home": "Charge (Maison intelligente)",
           "idle_smart_home": "Inactif (Maison intelligente)",
           "unknown": "Inconnu"
+        },
+        "state_attributes": {
+          "last_reported_status": {
+            "name": "Dernier état signalé",
+            "state": {
+              "status_charging": "En charge",
+              "status_discharging": "En décharge",
+              "status_idle": "Inactif",
+              "status_unreliable_data": "Données non fiables",
+              "status_offline": "Hors ligne",
+              "status_standby": "Veille",
+              "separate_imbalances": "Équilibrages séparés",
+              "idle_full": "Inactif (Plein)",
+              "idle_price": "Inactif (Prix)",
+              "discharge_self_consumption": "Décharge (Autoconsommation)",
+              "discharge_imbalance": "Décharge (Équilibrage)",
+              "charge_imbalance": "Charge (Équilibrage)",
+              "discharge_intraday": "Décharge (Intraday)",
+              "charge_intraday": "Charge (Intraday)",
+              "idle_intraday": "Inactif (Intraday)",
+              "charge_epex": "Charge (EPEX)",
+              "discharge_epex": "Décharge (EPEX)",
+              "idle_epex": "Inactif (EPEX)",
+              "discharge_congestion": "Décharge (Congestion)",
+              "charge_congestion": "Charge (Congestion)",
+              "discharge_self_consumption_mixed": "Décharge (Autoconsommation Mixte)",
+              "idle_congestion": "Inactif (Congestion)",
+              "idle_empty": "Inactif (Vide)",
+              "idle_fifteen_percent": "Inactif (15%)",
+              "idle_fifteen_percentage": "Inactif (15%)",
+              "charge_self_consumption": "Charge (Autoconsommation)",
+              "charge_self_consumption_mixed": "Charge (Autoconsommation Mixte)",
+              "status_maintenance": "Maintenance",
+              "status_error": "Erreur",
+              "discharge_smart_home": "Décharge (Maison intelligente)",
+              "charge_smart_home": "Charge (Maison intelligente)",
+              "idle_smart_home": "Inactif (Maison intelligente)"
+            }
+          },
+          "last_reported_status_seen_at": {
+            "name": "État reçu le"
+          }
+        }
+      },
+      "battery_activity_status": {
+        "name": "Activité de la batterie",
+        "state": {
+          "charging": "En charge",
+          "discharging": "En décharge",
+          "standby": "Veille",
+          "unknown": "Inconnu"
+        }
+      },
+      "battery_connection_status": {
+        "name": "Connexion de la batterie",
+        "state": {
+          "connected": "Connectée",
+          "no_recent_data": "Aucune donnée récente",
+          "unknown": "Inconnu"
+        }
+      },
+      "battery_grid_congestion_status": {
+        "name": "Congestion du réseau de la batterie",
+        "state": {
+          "not_enrolled": "Non inscrite",
+          "enrolled": "Inscrite",
+          "active": "Active",
+          "unknown": "Inconnu"
         }
       },
       "battery_brand": {
@@ -1077,6 +1424,102 @@
       },
       "battery_last_update": {
         "name": "Dernière mise à jour"
+      },
+      "finance_current_electricity_costs": {
+        "name": "Coûts électricité — mois en cours"
+      },
+      "finance_current_electricity_kwh": {
+        "name": "Consommation électrique — mois en cours"
+      },
+      "finance_current_gas_costs": {
+        "name": "Coûts gaz — mois en cours"
+      },
+      "finance_current_gas_kwh": {
+        "name": "Consommation de gaz en kWh — mois en cours"
+      },
+      "finance_current_gas_m3": {
+        "name": "Consommation de gaz en m³ — mois en cours"
+      },
+      "finance_current_feed_in_costs": {
+        "name": "Solde financier injection — mois en cours"
+      },
+      "finance_current_feed_in_kwh": {
+        "name": "Énergie injectée — mois en cours"
+      },
+      "finance_current_actual_total": {
+        "name": "Coût total réel jusqu'au dernier relevé — mois en cours"
+      },
+      "finance_current_expected_to_reading": {
+        "name": "Coût prévu jusqu'au dernier relevé — mois en cours"
+      },
+      "finance_current_expected_total": {
+        "name": "Coût total prévu — mois en cours"
+      },
+      "finance_current_expected_electricity": {
+        "name": "Coût électricité prévu — mois en cours"
+      },
+      "finance_current_expected_gas": {
+        "name": "Coût gaz prévu — mois en cours"
+      },
+      "finance_current_expected_fixed": {
+        "name": "Frais fixes prévus — mois en cours"
+      },
+      "finance_current_expected_feed_in": {
+        "name": "Solde injection prévu — mois en cours"
+      },
+      "finance_previous_actual_total": {
+        "name": "Coût total réel jusqu'au dernier relevé — mois précédent"
+      },
+      "finance_previous_expected_to_reading": {
+        "name": "Coût prévu jusqu'au dernier relevé — mois précédent"
+      },
+      "finance_previous_electricity_costs": {
+        "name": "Coûts électricité — mois précédent"
+      },
+      "finance_previous_electricity_kwh": {
+        "name": "Consommation électrique — mois précédent"
+      },
+      "finance_previous_gas_costs": {
+        "name": "Coûts gaz — mois précédent"
+      },
+      "finance_previous_gas_kwh": {
+        "name": "Consommation de gaz en kWh — mois précédent"
+      },
+      "finance_previous_gas_m3": {
+        "name": "Consommation de gaz en m³ — mois précédent"
+      },
+      "finance_previous_feed_in_costs": {
+        "name": "Solde financier injection — mois précédent"
+      },
+      "finance_previous_feed_in_kwh": {
+        "name": "Énergie injectée — mois précédent"
+      },
+      "finance_current_readiness": {
+        "name": "Couverture financière — mois en cours",
+        "state": {
+          "not_published": "Aucune donnée mensuelle",
+          "contract_unverified": "Contrat non vérifié",
+          "electricity_missing": "Coûts électricité manquants",
+          "gas_missing": "Coûts gaz manquants",
+          "provider_total_missing": "Total fournisseur manquant",
+          "provider_components_present": "Composantes fournisseur disponibles"
+        }
+      },
+      "finance_previous_readiness": {
+        "name": "Couverture financière — mois précédent",
+        "state": {
+          "not_published": "Aucune donnée mensuelle",
+          "contract_unverified": "Contrat non vérifié",
+          "electricity_missing": "Coûts électricité manquants",
+          "gas_missing": "Coûts gaz manquants",
+          "provider_total_missing": "Total fournisseur manquant",
+          "provider_components_present": "Composantes fournisseur disponibles"
+        }
+      }
+    },
+    "text": {
+      "insight_period": {
+        "name": "Période des statistiques"
       }
     }
   },
@@ -1092,11 +1535,102 @@
           "interval_battery_sessions": "Intervalle d'interrogation - Sessions de batterie (5-1440 minutes, par défaut : 60)",
           "interval_chargers": "Intervalle d'interrogation - Chargeurs (5-60 minutes, par défaut : 5)",
           "interval_vehicles": "Intervalle d'interrogation - Véhicules (5-60 minutes, par défaut : 15)",
-          "interval_pv": "Intervalle d'interrogation - PV (5-60 minutes, par défaut : 5)"
+          "interval_pv": "Intervalle d'interrogation - PV (5-60 minutes, par défaut : 5)",
+          "monthly_finance_enabled": "Récupérer la consommation et les coûts mensuels (requêtes API supplémentaires)"
         },
         "title": "Se connecter à Frank Energie"
       }
+    },
+    "error": {
+      "rate_limited": "Frank Energie reçoit trop de requêtes. Veuillez patienter et réessayer plus tard.",
+      "connection_error": "Erreur de connexion à l'API Frank Energie.",
+      "invalid_auth": "Identifiants refusés, veuillez vérifier votre nom d'utilisateur et votre mot de passe.",
+      "unknown_error": "Une erreur inconnue s'est produite. Consultez les journaux pour plus de détails.",
+      "wrong_account": "Ce compte n’a pas accès au site de livraison configuré. Connectez-vous avec le compte associé à cette configuration."
     }
   },
-  "title": "Frank Energie"
+  "title": "Frank Energie",
+  "issues": {
+    "stale_device": {
+      "title": "Appareil Frank Energie déconnecté : {device}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Supprimer l'appareil déconnecté ?",
+            "description": "Frank Energie ne répertorie plus **{device}** dans deux inventaires complets. Sa suppression de Home Assistant enlève également ses entités et peut affecter les automatisations. Sélectionnez **Valider** pour vérifier à nouveau l'inventaire puis supprimer l'appareil uniquement s'il est toujours absent."
+          }
+        },
+        "abort": {
+          "cannot_verify": "L'inventaire actuel de Frank Energie n'a pas pu être vérifié. Aucun appareil n'a été supprimé. Réessayez après une mise à jour réussie.",
+          "device_restored": "L'appareil est à nouveau présent ou sa suppression n'est pas sûre. Aucun appareil n'a été supprimé."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "price_contract_unavailable": {
+      "message": "Le site de livraison sélectionné n’a pas de contrat pour ce type d’énergie."
+    },
+    "prices_for_date_unavailable": {
+      "message": "Le cache ne contient pas de tarifs complets pour le {date}. Vérifiez que les tarifs ont été publiés et réessayez."
+    },
+    "battery_results_auth_required": {
+      "message": "Sélectionnez une configuration Frank Energie avec un compte connecté et un site de livraison pour consulter les résultats des batteries."
+    },
+    "battery_inventory_unavailable": {
+      "message": "La liste des batteries est indisponible. Réessayez après la prochaine mise à jour réussie des batteries."
+    },
+    "battery_period_date_only": {
+      "message": "Choisissez une date sans heure."
+    },
+    "battery_results_reversed_dates": {
+      "message": "La date de fin doit être égale ou postérieure à la date de début."
+    }
+  },
+  "services": {
+    "get_prices_for_date": {
+      "name": "Obtenir les tarifs pour une date",
+      "description": "Renvoyer les tarifs du marché et tout compris en cache pour la date choisie.",
+      "fields": {
+        "config_entry": {
+          "name": "Configuration",
+          "description": "Sélectionnez la configuration Frank Energie à consulter."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Sélectionnez une date dans le fuseau Europe/Amsterdam."
+        },
+        "energy_type": {
+          "name": "Type d’énergie",
+          "description": "Sélectionnez l’électricité ou le gaz."
+        }
+      }
+    },
+    "get_battery_results": {
+      "name": "Obtenir les résultats des batteries intelligentes",
+      "description": "Récupère le résultat du trading, la correction EPEX avec son signe et les sessions quotidiennes de chaque batterie sur la période choisie. Laissez les deux dates vides pour utiliser la période choisie sur l’appareil Batteries.",
+      "fields": {
+        "config_entry": {
+          "name": "Configuration",
+          "description": "Sélectionnez la configuration Frank Energie à consulter."
+        },
+        "start_date": {
+          "name": "Date de début",
+          "description": "Premier jour inclus dans la période, selon le fuseau horaire Europe/Amsterdam."
+        },
+        "end_date": {
+          "name": "Date de fin",
+          "description": "Dernier jour inclus dans la période. Pour une seule journée, utilisez la même date de début et de fin."
+        }
+      }
+    }
+  },
+  "selector": {
+    "price_energy_type": {
+      "options": {
+        "electricity": "Électricité",
+        "gas": "Gaz"
+      }
+    }
+  }
 }

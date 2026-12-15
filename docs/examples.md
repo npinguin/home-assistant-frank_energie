@@ -79,6 +79,19 @@ actions:
       message: Lowest electricity price period has started.
 ```
 
+## Only Run at Today's Lowest Electricity Price
+
+Use the **Electricity price is lowest today** binary sensor as a condition in an
+automation. Replace the placeholder with the entity selected in Home Assistant.
+The condition also matches later periods tied for today's minimum price.
+
+```yaml
+conditions:
+  - condition: state
+    entity_id: binary_sensor.<your_lowest_electricity_price_today_entity>
+    state: "on"
+```
+
 ## Cheapest 4-Period Window Notification
 
 Notify when the cheapest 4-period electricity window starts.
@@ -225,6 +238,50 @@ template:
             {{ ns.result }}
 ```
 
+## Prices for a Date
+
+Select **Get prices for a date** in an automation and choose the Frank Energie
+configuration, the date, and the energy type. Select the configuration in the UI
+to obtain its config entry ID for YAML. Dates use the Europe/Amsterdam calendar.
+The example uses today's date in an installation configured for that time zone.
+
+```yaml
+actions:
+  - action: frank_energie.get_prices_for_date
+    data:
+      config_entry: YOUR_FRANK_ENERGIE_CONFIG_ENTRY_ID
+      date: "{{ now().date().isoformat() }}"
+      energy_type: electricity
+    response_variable: tariff
+  - variables:
+      cheapest_period: "{{ tariff.prices | min(attribute='all_in_price') }}"
+```
+
+The response contains `unit`, the validated UTC `coverage`, and a chronological
+`prices` list. Each period gives its original `start` and `end`, `market_price`, and
+`all_in_price`. The action reads the existing cache. Use a date whose prices
+have been published and cached. Tomorrow's gas prices cover local midnight
+through 06:00. If the requested coverage is unavailable, the action reports
+an error.
+
+## Energy Dashboard History
+
+With Recorder enabled, the integration imports complete hourly readings from
+the usual authenticated usage refresh. It creates separate statistics for
+electricity consumption, feed-in, and gas consumption, plus the corresponding
+cost or compensation series when the provider reports them. Each statistic's
+name includes the configured entry title. History grows from the returned
+usage periods, and missing hours remain gaps. Separate date and clock values
+use Europe/Amsterdam. A repeated local hour needs an explicit offset to be
+imported.
+
+In the Energy Dashboard settings, select the statistics for your delivery
+location. Use **Electricity consumption** for grid consumption,
+**Electricity feed-in** for return to the grid, and **Gas consumption** for
+gas. Choose the gas series with the unit used by your installation. Under
+costs and compensation, choose the matching EUR series where applicable. Use
+one consumption or cost source for each flow to avoid counting it twice.
+
 ## Dashboard Ideas
 
 Useful entities for Energy dashboards:
@@ -248,3 +305,118 @@ Refer to [Entities](entities.md) to identify the corresponding entity IDs in you
 - Events are generally preferred over polling sensors for automation triggers.
 - Smart Charging and Smart Battery examples require supported Frank Energie account features.
 - The integration dynamically creates entities based on available account data and connected devices.
+
+## Insight: selecting a day, month, or year
+
+Authenticated users can choose the reporting period for the **Frank Energie - Inzicht**
+service device. Open **Settings > Devices & services > Frank Energie**, select
+the **Inzicht / Insight** device, and edit the **Insight period / Inzichtperiode**
+text entity. Data is retrieved for the selected delivery site.
+
+| Input | Reporting period | Example |
+| --- | --- | --- |
+| `YYYY` | Entire calendar year | `2025` |
+| `YYYY-MM` | Entire calendar month | `2026-10` |
+| `YYYY-MM-DD` | One calendar day | `2026-11-17` |
+
+The default is yesterday in `Europe/Amsterdam`. Invalid dates and
+future periods are rejected. The selection is saved for each configuration
+entry and persists across restarts. If the selected period differs from
+yesterday, the integration requests it separately from the normal usage
+refresh.
+
+### Example: select a month with an action
+
+Use Home Assistant's built-in `text.set_value` action. Replace the placeholder
+with your actual **Insight period** entity ID:
+
+```yaml
+action: text.set_value
+target:
+  entity_id: text.REPLACE_WITH_YOUR_INSIGHT_PERIOD_ENTITY
+data:
+  value: "2026-10"
+```
+
+You can also set `value` to `"2025"` for a year or `"2026-11-17"`
+for a day. These are examples, not fixed or automatically created entity IDs.
+
+### Insight sensor attributes
+
+The six existing Insight sensor unique IDs are preserved. Dutch installations
+use IDs without a period suffix, such as
+`sensor.frank_energie_inzicht_kosten_elektriciteit` (no `_gisteren`).
+Existing standard Dutch entity IDs ending in `_gisteren` are migrated when
+the short ID is free. User-customized entity IDs remain unchanged. Update
+templates, automations and dashboards that reference renamed IDs.
+Both electricity
+sensors (usage and costs) expose the same category, and likewise for gas and
+feed-in:
+
+| Insight sensors | Nested attribute | Other attribute |
+| --- | --- | --- |
+| Electricity consumption and costs | `electricity` | `selected_period` |
+| Gas consumption and costs | `gas` | `selected_period` |
+| Feed-in and compensation | `feed_in` | `selected_period` |
+
+Each available category has `usage_total`, `costs_total`, `unit` and
+**all** `items` returned for the selected day, month or year. Each item
+contains `date`, `from_time`, `till_time`, `usage`, `costs`
+and `unit`. Missing categories are omitted.
+
+**Insight pricing:** the amounts shown in Insight are based on **Marktprijs+**
+(market price + sourcing fee + VAT). This also applies when selecting a full
+month or year; do not interpret the shown amounts as market price alone.
+
+To see electricity usage and cost totals in **Developer tools > Template**,
+replace the sensor placeholder with your own electricity cost sensor:
+
+```jinja2
+{% set entity_id = 'sensor.frank_energie_inzicht_kosten_elektriciteit' %}
+{% set category = state_attr(entity_id, 'electricity') %}
+{% if category is not none %}
+  Period: {{ state_attr(entity_id, 'selected_period') }}
+  Usage: {{ category.usage_total }} {{ category.unit }}
+  Costs: {{ category.costs_total }} EUR
+{% else %}
+  No electricity details available for this period.
+{% endif %}
+```
+
+To count the returned `items`, including full month or year lists:
+
+```jinja2
+{% set category = state_attr('sensor.frank_energie_inzicht_kosten_elektriciteit', 'electricity') %}
+{% if category is none %}
+  0
+{% elif category is mapping %}
+  {{ category['items'] | count }}
+{% else %}
+  {{ category.items | count }}
+{% endif %}
+```
+
+Use the same approach with the `gas` or `feed_in` attribute on your gas
+or feed-in sensor. Choose entity IDs from Home Assistant's entity picker; IDs
+may vary with localization and previous installations.
+
+### Migrating existing templates
+
+The old attribute labels no longer exist. Replace them as follows:
+
+| Old attribute | New attribute |
+| --- | --- |
+| `Electricity costs yesterday`, `Electricity usage yesterday` | `electricity` |
+| `Gas costs gas`, `Gas usage yesterday` | `gas` |
+| `feed-in gains yesterday`, `Amount feed-in yesterday` | `feed_in` |
+
+For instance, replace
+`state_attr('sensor.YOUR_ELECTRICITY_SENSOR', 'Electricity costs yesterday')`
+with `state_attr('sensor.YOUR_ELECTRICITY_SENSOR', 'electricity')`.
+
+**Storage and Energy Dashboard:** year-long `items` lists can be large and
+may increase Recorder database storage or hit Home Assistant attribute size
+limits. The selected-period totals are snapshots, not cumulative meters: do
+not configure them as Energy Dashboard consumption statistics. The separate
+automatic Recorder **Energy Dashboard History** import continues to use
+the ordinary yesterday usage request regardless of the selection.

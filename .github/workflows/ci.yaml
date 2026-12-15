@@ -4,26 +4,58 @@ on:
   push:
     branches: ["main"]
   pull_request:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      export_git_bundle:
+        description: Export selected commit and its Git history for offline development
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  POETRY_NO_INTERACTION: "1"
+  POETRY_VIRTUALENVS_IN_PROJECT: "true"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
 jobs:
   run:
+    needs: latest-home-assistant
+    # Retain the locked suite even if latest-release validation fails.
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
-    name: Run flake8/pytest (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: ${{ matrix.experimental && format('Python {0} upstream client smoke (experimental)', matrix.python-version) || 'Run flake8/pytest (Python 3.14.10)' }}
+    # The locked Python 3.14 job and latest-release job are mandatory.
+    # Experimental Python 3.15 and 3.16 failures remain visible without
+    # blocking the stable Home Assistant test gate.
+    continue-on-error: ${{ matrix.experimental }}
+    # All three pinned interpreter builds are published for Ubuntu 24.04 x64.
+    # Keep the runner on that verified platform.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # 3.14.2 is the minimum Python version pyproject.toml declares
-        # support for; 3.14 tracks the latest 3.14.x patch release.
-        python-version: ["3.14.2", "3.14"]
+        include:
+          - python-version: "3.14.10"
+            experimental: false
+          - python-version: "3.15.3"
+            experimental: true
+          - python-version: "3.16.0-alpha.2"
+            experimental: true
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # @v2.22.1
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # @v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -31,49 +63,470 @@ jobs:
             raw.githubusercontent.com:443
             github.com:443
             install.python-poetry.org:443
+            nodejs.org:443
             pypi.org:443
             files.pythonhosted.org:443
             sonarcloud.io:443
             objects.githubusercontent.com:443
             release-assets.githubusercontent.com:443
+            releases.astral.sh:443
             uploads.github.com:443
             upload.pypi.org:443
             test.pypi.org:443
             codecov.io:443
             uploader.codecov.io:443
+            results-receiver.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # @v7
 
         with:
           persist-credentials: false
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # @v6
+        id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # @v6
         with:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
+          cache-dependency-path: poetry.lock
+
+      - name: Set up Node.js for workflow script regression tests
+        if: ${{ !matrix.experimental }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # @v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
 
       - name: Install Poetry
+        if: ${{ !matrix.experimental }}
         run: |
-          set -o pipefail
-          curl -sSL https://install.python-poetry.org | python3 -
-          echo "PATH=$HOME/.local/bin:$PATH" >> $GITHUB_ENV
+          python -m pip install --only-binary :all: "poetry==2.5.1"
+
+      - name: Validate lockfile
+        if: ${{ !matrix.experimental }}
+        run: poetry check --lock
+
+      - name: Run experimental interpreter and syntax smoke tests
+        if: ${{ matrix.experimental }}
+        id: syntax
+        env:
+          EXPECTED_PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          python -S -W error::DeprecationWarning -W error::SyntaxWarning \
+            -W error::RuntimeWarning .github/helpers/test_python_smoke.py PythonSyntaxSmokeTests -v
+
+      - name: Install experimental wheel-audit tooling
+        if: ${{ !cancelled() && matrix.experimental && steps.python.outcome == 'success' }}
+        id: smoke_tooling
+        timeout-minutes: 5
+        run: |
+          python -m pip install --only-binary=:all: "packaging>=24.2,<27"
+
+      - name: Diagnose experimental Python wheel availability
+        if: ${{ !cancelled() && matrix.experimental && steps.smoke_tooling.outcome == 'success' }}
+        id: wheel_audit
+        run: |
+          python - <<'PY'
+          """Report locked packages without a wheel for the current runner."""
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          from packaging.markers import Marker
+          from packaging.tags import sys_tags
+          from packaging.utils import parse_wheel_filename
+
+          lock = tomllib.loads(Path("poetry.lock").read_text(encoding="utf-8"))
+          supported_tags = set(sys_tags())
+          missing = []
+          for package in lock["package"]:
+              markers = package.get("markers")
+              if isinstance(markers, str) and not Marker(markers).evaluate():
+                  continue
+              if isinstance(markers, dict) and not any(
+                  Marker(expression).evaluate() for expression in markers.values()
+              ):
+                  continue
+              wheel_names = [
+                  item["file"]
+                  for item in package.get("files", [])
+                  if item["file"].endswith(".whl")
+              ]
+              if any(
+                  not parse_wheel_filename(filename)[3].isdisjoint(supported_tags)
+                  for filename in wheel_names
+              ):
+                  continue
+              missing.append(f"{package['name']}=={package['version']}")
+
+          if missing:
+              print("Locked packages without a compatible wheel on this runner:")
+              for package_name in sorted(missing):
+                  print(f"  {package_name}")
+              print(
+                  f"::warning title=Python {sys.version.split()[0]} wheel availability::"
+                  f"{len(missing)} locked packages lack a compatible wheel; "
+                  "a source build would be required."
+              )
+          else:
+              print("All applicable locked packages have compatible wheels.")
+          PY
+
+      - name: Install experimental upstream client for offline smoke tests
+        if: ${{ !cancelled() && matrix.experimental && steps.python.outcome == 'success' }}
+        id: smoke_install
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          client_requirement=$(python - <<'PY'
+          """Read the exact upstream client requirement from the integration."""
+          import json
+          from pathlib import Path
+
+          manifest = json.loads(
+              Path("custom_components/frank_energie/manifest.json").read_text(encoding="utf-8")
+          )
+          requirements = [
+              value
+              for value in manifest["requirements"]
+              if value.partition(" @ ")[0] == "python-frank-energie"
+              or value.startswith("python-frank-energie==")
+          ]
+          if len(requirements) != 1:
+              raise SystemExit("Expected exactly one python-frank-energie requirement.")
+          print(requirements[0])
+          PY
+          )
+          # Released SDKs must use wheels. Preserve an explicitly pinned
+          # source requirement, if present, with binary runtime dependencies.
+          if [[ "$client_requirement" == python-frank-energie==* ]]; then
+            python -m pip install --only-binary=:all: --no-deps "$client_requirement"
+          else
+            python -m pip install --no-deps "$client_requirement"
+          fi
+          python - <<'PY'
+          """Write the installed client dependencies for wheel-only resolution."""
+          from importlib.metadata import requires
+          from pathlib import Path
+
+          client_dependencies = requires("python-frank-energie") or []
+          Path("/tmp/python-frank-energie-requirements.txt").write_text(
+              "\n".join(client_dependencies) + "\n", encoding="utf-8"
+          )
+          PY
+          python -m pip install --only-binary=:all: \
+            --requirement /tmp/python-frank-energie-requirements.txt \
+            "python-dateutil>=2.9,<3" "packaging>=24.2,<27"
+          python -m pip check
 
       - name: Install dependencies with Poetry
+        if: ${{ !matrix.experimental }}
+        id: install
+        timeout-minutes: 10
         run: |
-          poetry install
-          if [ -f requirements.txt ]; then poetry run pip install -r requirements.txt; fi
+          poetry env use python
+          poetry sync --with dev --no-root --no-ansi -v
+          poetry run python -m pip check
+
+      - name: Verify Home Assistant test environment
+        if: ${{ !matrix.experimental }}
+        id: environment
+        run: |
+          poetry run python - <<'PY'
+          """Verify the supported interpreter and import the real test framework."""
+          import sys
+          from importlib import import_module
+          from importlib.metadata import version
+
+          if sys.version_info[:3] != (3, 14, 10):
+              raise SystemExit("Home Assistant CI requires Python 3.14.10.")
+
+          import_module("homeassistant.core")
+          import_module("pytest_homeassistant")
+          print(f"Python: {sys.version.split()[0]}")
+          for package_name in ("homeassistant", "pytest", "pytest-homeassistant"):
+              print(f"{package_name}: {version(package_name)}")
+          if version("homeassistant") != "2026.11.0" or version("pytest-homeassistant") != "2026.11.0":
+              raise SystemExit("Home Assistant and pytest-homeassistant must both be 2026.11.0")
+          PY
 
       - name: Register flake8 problem matcher
+        if: ${{ !matrix.experimental }}
         run: echo "::add-matcher::.github/workflows/flake8-matchers.json"
 
       - name: Lint with flake8
+        if: ${{ !matrix.experimental }}
         run: |
-          poetry run flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-          # Keep the existing full-report pass informational until the pre-existing
-          # E501/E203/C901 findings are resolved in a dedicated code-cleanup PR.
-          # The critical-error pass above remains blocking.
-          poetry run flake8 . --count --max-complexity=10 --max-line-length=120 --statistics || true
+          poetry run flake8 . --jobs=1 --extend-exclude=.venv --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      # The full check is blocking for new violations. Existing C901/E501
+      # technical debt is explicitly recorded in .github/flake8-baseline.json;
+      # E203 is excluded only to match Ruff-compatible slice formatting.
+      - name: Enforce no new Flake8 violations
+        if: ${{ !matrix.experimental }}
+        run: poetry run python .github/helpers/check_flake8_baseline.py
 
       - name: Test with pytest
+        id: pytest
+        if: ${{ !cancelled() && !matrix.experimental && steps.environment.outcome == 'success' }}
         run: |
-          poetry run pytest -v --capture=no
+          poetry run python -m pytest tests -ra --junitxml=pytest-results.xml
+
+      - name: Manual Ruff lint
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !matrix.experimental && steps.environment.outcome == 'success' }}
+        uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # upstream commit 2026-07-05
+        with:
+          version: "0.15.18"
+          args: "check custom_components tests"
+
+      - name: Manual Ruff format check
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !matrix.experimental && steps.environment.outcome == 'success' }}
+        uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # upstream commit 2026-07-05
+        with:
+          version: "0.15.18"
+          args: "format --check --diff custom_components tests"
+
+      - name: Run experimental upstream client smoke tests
+        if: ${{ !cancelled() && matrix.experimental && steps.smoke_install.outcome == 'success' }}
+        id: smoke
+        run: |
+          python -W error::DeprecationWarning -W error::SyntaxWarning \
+            -W error::RuntimeWarning .github/helpers/test_python_smoke.py PythonClientSmokeTests -v
+
+      - name: Upload pytest report
+        if: ${{ !cancelled() && !matrix.experimental && steps.pytest.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-python-${{ matrix.python-version }}
+          path: pytest-results.xml
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summarize experimental Python compatibility
+        if: ${{ always() && matrix.experimental }}
+        env:
+          EXPECTED_PYTHON_VERSION: ${{ matrix.python-version }}
+          PYTHON_OUTCOME: ${{ steps.python.outcome }}
+          SYNTAX_OUTCOME: ${{ steps.syntax.outcome }}
+          WHEEL_AUDIT_OUTCOME: ${{ steps.wheel_audit.outcome }}
+          CLIENT_INSTALL_OUTCOME: ${{ steps.smoke_install.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          {
+            echo "### Python ${EXPECTED_PYTHON_VERSION} (experimental; non-blocking)"
+            echo "Interpreter installation: ${PYTHON_OUTCOME}"
+            echo "Independent interpreter and syntax smoke tests: ${SYNTAX_OUTCOME}"
+            echo "Locked dependency wheel audit: ${WHEEL_AUDIT_OUTCOME}"
+            echo "Upstream client binary-wheel installation: ${CLIENT_INSTALL_OUTCOME}"
+            echo "Offline SDK/model smoke tests: ${SMOKE_OUTCOME}"
+            echo "Home Assistant dependencies and pytest: not run on experimental Python."
+            echo "Missing compatible wheels are reported above; skipped SDK tests are not a pass."
+            echo "This job does not establish official Home Assistant compatibility."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Require latest-release validation
+        if: ${{ !cancelled() && !matrix.experimental && needs.latest-home-assistant.result != 'success' }}
+        run: |
+          echo '::error::Latest stable Home Assistant validation did not pass.'
+          exit 1
+
+  latest-home-assistant:
+    name: Latest stable Home Assistant
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # @v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            raw.githubusercontent.com:443
+            github.com:443
+            nodejs.org:443
+            pypi.org:443
+            files.pythonhosted.org:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            results-receiver.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+      - name: Checkout candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # @v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Set up supported Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # @v6
+        with:
+          python-version: '3.14.10'
+      - name: Set up Node.js for workflow script regression tests
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # @v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Resolve latest stable Core release
+        id: release
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(gh api --method GET repos/home-assistant/core/releases/latest | \
+            python .github/helpers/latest_homeassistant.py)
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'Latest stable Home Assistant: %s\n' "$version"
+
+      - name: Install Poetry
+        run: |
+          python -m pip install --only-binary :all: 'poetry==2.5.1'
+
+      - name: Resolve isolated latest-release lock
+        id: resolve
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HA_VERSION: ${{ steps.release.outputs.version }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          project="$RUNNER_TEMP/latest-ha"
+          mkdir "$project"
+          cp pyproject.toml poetry.lock "$project/"
+          printf '%s\n' "$CANDIDATE_SHA" > "$project/candidate-sha.txt"
+          printf '%s\n' "$HA_VERSION" > "$project/home-assistant-version.txt"
+          # Honor Core's published AnyIO constraint, which is not an exact
+          # wheel dependency and may otherwise be retained from the old lock.
+          gh api --method GET -H 'Accept: application/vnd.github.raw+json' \
+            "repos/home-assistant/core/contents/homeassistant/package_constraints.txt?ref=$HA_VERSION" \
+            > "$project/core-package-constraints.txt"
+          unset GH_TOKEN
+          anyio_pin=$(python .github/helpers/latest_homeassistant.py --anyio-pin \
+            < "$project/core-package-constraints.txt")
+          printf '%s\n' "$anyio_pin" > "$project/anyio-pin.txt"
+          (
+            cd "$project"
+            poetry env use python
+            poetry add --group dev --lock \
+              "homeassistant==$HA_VERSION" "pytest-homeassistant==$HA_VERSION" "$anyio_pin"
+            poetry check --lock
+          )
+          git diff --exit-code HEAD -- pyproject.toml poetry.lock
+
+      - name: Install isolated latest-release dependencies
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/latest-ha"
+          poetry sync --with dev --no-root --no-ansi -v
+          poetry run python -m pip check
+
+      - name: Verify latest-release environment
+        env:
+          HA_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/latest-ha/.venv/bin/python" - "$HA_VERSION" "$RUNNER_TEMP/latest-ha/anyio-pin.txt" <<'PY' | tee "$RUNNER_TEMP/latest-ha/environment.txt"
+          """Verify installed Core, test plugin, SDK, and supported interpreter."""
+          import sys
+          from importlib import import_module
+          from importlib.metadata import version
+          from pathlib import Path
+
+          if sys.version_info[:3] != (3, 14, 10):
+              raise SystemExit('Home Assistant CI requires Python 3.14.10.')
+          expected = sys.argv[1]
+          for package in ('homeassistant', 'pytest-homeassistant'):
+              if version(package) != expected:
+                  raise SystemExit(f'{package} must be {expected}, got {version(package)}.')
+          expected_anyio = Path(sys.argv[2]).read_text(encoding="utf-8").strip()
+          actual_anyio = f"anyio=={version('anyio')}"
+          if actual_anyio != expected_anyio:
+              raise SystemExit(f'Expected Core constraint {expected_anyio}, got {actual_anyio}.')
+          import_module('homeassistant.core')
+          import_module('pytest_homeassistant')
+          print(f'Python: {sys.version.split()[0]}')
+          for package in ('homeassistant', 'pytest-homeassistant', 'pytest', 'python-frank-energie', 'anyio'):
+              print(f'{package}: {version(package)}')
+          PY
+
+      - name: Test latest stable Home Assistant
+        id: pytest
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/latest-ha/.venv/bin/python" -m pytest tests -ra \
+            -W error::RuntimeWarning -W error::pytest.PytestUnraisableExceptionWarning \
+            --junitxml="$RUNNER_TEMP/latest-ha/pytest-results.xml"
+
+      - name: Verify release is still current
+        if: ${{ !cancelled() && steps.release.outcome == 'success' }}
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HA_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh api --method GET repos/home-assistant/core/releases/latest | \
+            python .github/helpers/latest_homeassistant.py --expected "$HA_VERSION"
+          git diff --exit-code HEAD -- pyproject.toml poetry.lock
+
+      - name: Upload latest-release validation evidence
+        if: ${{ !cancelled() && steps.resolve.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: latest-home-assistant-${{ steps.release.outputs.version }}
+          path: |
+            ${{ runner.temp }}/latest-ha/pyproject.toml
+            ${{ runner.temp }}/latest-ha/poetry.lock
+            ${{ runner.temp }}/latest-ha/candidate-sha.txt
+            ${{ runner.temp }}/latest-ha/home-assistant-version.txt
+            ${{ runner.temp }}/latest-ha/core-package-constraints.txt
+            ${{ runner.temp }}/latest-ha/anyio-pin.txt
+            ${{ runner.temp }}/latest-ha/environment.txt
+            ${{ runner.temp }}/latest-ha/pytest-results.xml
+          if-no-files-found: error
+          retention-days: 14
+
+  export-git-bundle:
+    name: Export offline Git bundle
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.export_git_bundle && github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # upstream commit 2026-11-18
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+            results-receiver.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+      - name: Checkout full Git history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # upstream commit 2026-07-17
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create and verify Git bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git bundle create "$RUNNER_TEMP/repository.bundle" HEAD
+          git bundle verify "$RUNNER_TEMP/repository.bundle"
+      - name: Upload offline Git bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # upstream commit 2026-10-07
+        with:
+          name: repository-bundle-${{ github.sha }}
+          path: ${{ runner.temp }}/repository.bundle
+          if-no-files-found: error
+          retention-days: 7
