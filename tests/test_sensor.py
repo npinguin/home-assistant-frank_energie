@@ -2016,7 +2016,10 @@ def test_user_enum_options_match_all_translations() -> None:
     from custom_components.frank_energie.sensor import SENSOR_TYPES
 
     root = Path(__file__).parents[1] / "custom_components" / "frank_energie"
-    for path in (root / "strings.json", *sorted((root / "translations").glob("*.json"))):
+    for path in (
+        root / "strings.json",
+        *sorted((root / "translations").glob("*.json")),
+    ):
         translations = json.loads(path.read_text(encoding="utf-8"))
         for key in ("propositionType", "meterType"):
             description = next(item for item in SENSOR_TYPES if item.key == key)
