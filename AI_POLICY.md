@@ -27,6 +27,7 @@ Do not use AI to:
 - fabricate Home Assistant APIs or Frank Energie API behavior
 - introduce undocumented functionality or hidden logic
 - expose API tokens, credentials, user data, or personal information
+- introduce or preserve deprecated API usage in changed code or tests, or conceal deprecation diagnostics; follow the mandatory no-deprecated-APIs rule in [AGENTS.md](AGENTS.md)
 - bypass CI, quality checks, reviews, or test requirements
 - merge code without understanding its behavior
 
@@ -38,15 +39,18 @@ AI-generated code should:
 - use modern Python with complete type hints
 - use asynchronous APIs where appropriate
 - use timezone-aware datetimes
-- include meaningful docstrings for public modules, classes, and functions
+- document new and modified modules, classes, methods, and functions according to the [Python standards](AGENTS.md#4-python-standards)
 - use lazy `%` logging formatting
 - provide descriptive validation and error messages
 - avoid dead code, duplicate logic, and unnecessary dependencies
+- comply with the [mandatory Cognitive Complexity maximum of 15](AGENTS.md#cognitive-complexity-mandatory-maximum-15) for functions and methods, without bypassing analysis or weakening thresholds
 - maintain backwards compatibility unless a breaking change is intentional and documented
 
 ## Frank Energie-specific guidance
 
 Follow [`home-assistant.md`](home-assistant.md) for integration-specific invariants: config-entry and site isolation, distinct resource lifecycles, nullable upstream data, UTC versus Amsterdam-local time, cache integrity, and accurate service claims. Use the official Home Assistant developer documentation to verify current APIs.
+
+All AI-assisted battery entity changes and reviews must comply with [the normative Smart Battery naming specification](SPECS/battery_entity_naming_spec.md), including identity preservation and regression evidence.
 
 ## Home Assistant specific requirements
 

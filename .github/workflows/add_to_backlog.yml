@@ -18,7 +18,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # @v2.22.1
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # @v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -35,7 +35,7 @@ jobs:
             codecov.io:443
             uploader.codecov.io:443
       - name: Add to GitHub Project (v2)
-        uses: actions/add-to-project@5afcf98fcd03f1c2f92c3c83f58ae24323cc57fd # @v2
+        uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # @v2
         with:
           project-url: https://github.com/users/HiDiHo01/projects/2
           github-token: ${{ secrets.PAT_FOR_FRANK_ENERGIE }}

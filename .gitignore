@@ -5,6 +5,9 @@ __pycache__/
 *.pyd
 .pytest_cache/
 .ruff_cache/
+.venv/
+pytest-results.xml
+/sonar-open-issues.json
 .coverage
 coverage.xml
 htmlcov/
@@ -13,9 +16,13 @@ htmlcov/
 .HA_VERSION
 .storage/
 *.yaml
+!custom_components/frank_energie/services.yaml
 blueprints/
 *.log*
 *.db
+
+# MkDocs output
+/site/
 
 # JavaScript / build artifacts
 node_modules/

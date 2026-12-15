@@ -1,7 +1,14 @@
 [![latest version](https://img.shields.io/github/tag/HiDiHo01/home-assistant-frank_energie?include_prereleases=&sort=semver&label=Versie)](https://github.com/HiDiHo01/home-assistant-frank_energie/releases/)
+![Total GitHub Downloads](https://img.shields.io/github/downloads/HiDiHo01/home-assistant-frank_energie/total?label=downloads)
+![Release Downloads](https://img.shields.io/github/downloads/HiDiHo01/home-assistant-frank_energie/v2026.11.14/total?label=release%20downloads)
 ![installations](https://img.shields.io/badge/dynamic/json?label=Installaties&query=%24.frank_energie.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support-orange)](https://buymeacoffee.com/royarx)
 [![PayPal](https://img.shields.io/badge/PayPal-Donate-blue)](https://www.paypal.me/royarx)
+[![CI](https://github.com/HiDiHo01/home-assistant-frank_energie/actions/workflows/ci.yaml/badge.svg)](https://github.com/HiDiHo01/home-assistant-frank_energie/actions/workflows/ci.yaml)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=HiDiHo01_home-assistant-frank_energie&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=HiDiHo01_home-assistant-frank_energie)
+[![License](https://img.shields.io/github/license/HiDiHo01/home-assistant-frank_energie)](https://github.com/HiDiHo01/home-assistant-frank_energie/blob/main/LICENSE.md)
+
+**Language:** [English](README.md) | [Nederlands](README.nl.md) | [Français](README.fr.md)
 
 # Frank Energie Custom Component voor Home Assistant
 Middels deze integratie wordt de huidige prijsinformatie van Frank Energie beschikbaar gemaakt binnen Home Assistant.
@@ -22,6 +29,7 @@ De waarden van de prijssensoren kunnen bijvoorbeeld gebruikt worden om apparatuu
 - [FAQ](docs/faq.md) - Frequently asked questions and common scenarios.
 - [Smart Battery](docs/smart_battery.md) - Smart Battery features, modes, and configuration.
 - [Smart Charging](docs/smart_charging.md) - Smart Charging features and troubleshooting.
+- [Smart heating](docs/smart_hvac_activation.md) - The Smart heating (Slim verwarmen) activation sensor, availability, and dependency requirements.
 - [Troubleshooting](docs/troubleshooting.md) - Common issues and expected behavior.
 - [Update Frequency](docs/update_frequency.md) - Polling intervals, maintenance windows, and price publication timing.
 - [User Features](docs/user_features.md) - Overview of all supported Frank Energie features.
@@ -36,11 +44,18 @@ De waarden van de prijssensoren kunnen bijvoorbeeld gebruikt worden om apparatuu
 
 - [ChatGPT Frank Energie Assistant](https://chatgpt.com/g/g-6a30a8e006b081919967c4c79fd542d7-frank-energie-assistant)
 
-# Services
+# Actions
 
-The Frank Energie integration does not currently register any Home Assistant services.
+Use `frank_energie.get_prices_for_date` in automations to retrieve cached market
+and all-in price intervals. With Recorder loaded, Frank Energie also imports
+completed usage and cost hours for the Energy Dashboard. [Automation example and dashboard setup](docs/examples.md#prices-for-a-date)
 
-The integration exposes functionality through entities, events, buttons, selects, and sensors.
+Set **Period start date** and **Period end date** on the **Batteries** device to
+update each battery's period sensors. **Period length** counts both dates.
+Choose **Month to date**, **Yesterday** or **Previous calendar month** to keep
+the range current. Each battery also shows yesterday's five finalized amounts.
+Use `frank_energie.get_battery_results` to read the selection or supply two
+dates for a single request. [Response fields and automation example](docs/smart_battery.md#results-for-a-date-range)
 
 ## Installatie
 Plaats de map `frank_energie` uit de map `custom_components` binnen deze repo in de `custom_components` map van je Home Assistant installatie.
@@ -66,6 +81,24 @@ Indien je deze plugin al gebruikte en hebt ingesteld via `configuration.yaml` di
 #### Inloggen
 
 Bij het instellen van de integratie wordt de mogelijkheid gegeven in te loggen met je Frank Energie-account. Inloggen is geen vereiste voor werking van deze integratie maar biedt de mogelijkheid om ook klantspecifieke gegevens op te halen. Op dit moment krijg je na inloggen naast de gebruikelijke tariefsensoren ook de beschikking over sensoren voor de verwachte en daadwerkelijke verbruikskosten voor de huidige maand.
+
+### Insight reporting period: day, month or year
+
+Signed-in users can set the **Insight period** text entity on the
+**Frank Energie - Inzicht** device to `YYYY` (year), `YYYY-MM` (month)
+or `YYYY-MM-DD` (day). The default is yesterday. The six existing Insight
+sensors expose `selected_period` and the complete provider `items`
+within the `electricity`, `gas` or `feed_in` category attribute.
+
+The Dutch default entity IDs no longer end in `_gisteren`: for example,
+`sensor.frank_energie_inzicht_kosten_elektriciteit`. Existing standard IDs
+are migrated when the shorter ID is free, while customized IDs remain
+unchanged. Update references to renamed entity IDs.
+Older attribute labels such as `Electricity costs yesterday` have been
+renamed; update existing templates. Month and year lists can be large.
+Insight amounts are based on **Marktprijs+** (market price + sourcing fee + VAT),
+not the market price alone. The selection does not affect Energy Dashboard History.
+See [Insight examples and template migration](docs/examples.md#insight-selecting-a-day-month-or-year).
 
 ### Gebruik
 
@@ -119,39 +152,77 @@ series:
     color: "#44739e"
     color_threshold:
       - value: 0
-        color: "#4473ff"
+        color: rgb(255,255,255)
+      - value: 0.05
+        color: rgb(240,240,255)
+      - value: 0.1
+        color: rgb(225,225,255)
+      - value: 0.11
+        color: rgb(200,200,255)
+      - value: 0.12
+        color: rgb(175,175,255)
+      - value: 0.13
+        color: rgb(150,150,255)
+      - value: 0.14
+        color: rgb(125,125,255)
+      - value: 0.15
+        color: rgb(100,100,255)
+      - value: 0.16
+        color: rgb(75,75,255)
+      - value: 0.17
+        color: rgb(50,50,255)
+      - value: 0.18
+        color: rgb(25,25,255)
       - value: 0.19
-        color: "#4473cf"
+        color: rgb(0,0,255)
       - value: 0.2
-        color: "#99ff00"
+        color: '#aaff66'
+      - value: 0.22
+        color: '#99ff00'
       - value: 0.25
-        color: "#6fff00"
+        color: '#6fff00'
       - value: 0.26
-        color: "#1aff00"
+        color: '#1aff00'
       - value: 0.27
-        color: "#00ee00"
+        color: '#00ee00'
       - value: 0.28
-        color: "#00bb00"
+        color: '#00bb00'
       - value: 0.29
         color: green
       - value: 0.3
-        color: "#eaff00"
+        color: '#eaff00'
       - value: 0.31
-        color: "#ffff00"
+        color: '#ffff00'
       - value: 0.32
-        color: "#ffc40c"
+        color: '#ffc40c'
       - value: 0.33
         color: darkorange
       - value: 0.35
         color: orangered
       - value: 0.375
-        color: "#ff0000"
+        color: '#ff0000'
       - value: 0.4
-        color: "#df0000"
+        color: '#df0000'
       - value: 0.425
-        color: "#af0000"
+        color: '#af0000'
       - value: 0.45
-        color: darkred
+        color: '#8b0000'
+      - value: 0.5
+        color: '#790011'
+      - value: 0.55
+        color: '#690013'
+      - value: 0.6
+        color: '#590013'
+      - value: 0.7
+        color: '#490011'
+      - value: 0.8
+        color: '#39000e'
+      - value: 1
+        color: '#29000b'
+      - value: 1.1
+        color: '#190007'
+      - value: 1.2
+        color: '#000000'
     data_generator: |
       return entity.attributes.prices.map((record, index) => {
         return [record.from, record.price];
@@ -201,39 +272,77 @@ series:
     color: "#44739e"
     color_threshold:
       - value: 0
-        color: "#4473ff"
+        color: rgb(255,255,255)
+      - value: 0.05
+        color: rgb(240,240,255)
+      - value: 0.1
+        color: rgb(225,225,255)
+      - value: 0.11
+        color: rgb(200,200,255)
+      - value: 0.12
+        color: rgb(175,175,255)
+      - value: 0.13
+        color: rgb(150,150,255)
+      - value: 0.14
+        color: rgb(125,125,255)
+      - value: 0.15
+        color: rgb(100,100,255)
+      - value: 0.16
+        color: rgb(75,75,255)
+      - value: 0.17
+        color: rgb(50,50,255)
+      - value: 0.18
+        color: rgb(25,25,255)
       - value: 0.19
-        color: "#4473cf"
+        color: rgb(0,0,255)
       - value: 0.2
-        color: "#99ff00"
+        color: '#aaff66'
+      - value: 0.22
+        color: '#99ff00'
       - value: 0.25
-        color: "#6fff00"
+        color: '#6fff00'
       - value: 0.26
-        color: "#1aff00"
+        color: '#1aff00'
       - value: 0.27
-        color: "#00ee00"
+        color: '#00ee00'
       - value: 0.28
-        color: "#00bb00"
+        color: '#00bb00'
       - value: 0.29
         color: green
       - value: 0.3
-        color: "#eaff00"
+        color: '#eaff00'
       - value: 0.31
-        color: "#ffff00"
+        color: '#ffff00'
       - value: 0.32
-        color: "#ffc40c"
+        color: '#ffc40c'
       - value: 0.33
         color: darkorange
       - value: 0.35
         color: orangered
       - value: 0.375
-        color: "#ff0000"
+        color: '#ff0000'
       - value: 0.4
-        color: "#df0000"
+        color: '#df0000'
       - value: 0.425
-        color: "#af0000"
+        color: '#af0000'
       - value: 0.45
-        color: darkred
+        color: '#8b0000'
+      - value: 0.5
+        color: '#790011'
+      - value: 0.55
+        color: '#690013'
+      - value: 0.6
+        color: '#590013'
+      - value: 0.7
+        color: '#490011'
+      - value: 0.8
+        color: '#39000e'
+      - value: 1
+        color: '#29000b'
+      - value: 1.1
+        color: '#190007'
+      - value: 1.2
+        color: '#000000'
     data_generator: |
       return entity.attributes.prices.map((record, index) => {
         return [record.from, record.price];
@@ -297,41 +406,57 @@ series:
       - value: 0.17
         color: rgb(50,50,255)
       - value: 0.18
-        color: rgb(25,25,225)
+        color: rgb(25,25,255)
       - value: 0.19
         color: rgb(0,0,255)
       - value: 0.2
-        color: "#aaff66"
+        color: '#aaff66'
       - value: 0.22
-        color: "#99ff00"
+        color: '#99ff00'
       - value: 0.25
-        color: "#6fff00"
+        color: '#6fff00'
       - value: 0.26
-        color: "#1aff00"
+        color: '#1aff00'
       - value: 0.27
-        color: "#00ee00"
+        color: '#00ee00'
       - value: 0.28
-        color: "#00bb00"
+        color: '#00bb00'
       - value: 0.29
         color: green
       - value: 0.3
-        color: "#eaff00"
+        color: '#eaff00'
       - value: 0.31
-        color: "#ffff00"
+        color: '#ffff00'
       - value: 0.32
-        color: "#ffc40c"
+        color: '#ffc40c'
       - value: 0.33
         color: darkorange
       - value: 0.35
         color: orangered
       - value: 0.375
-        color: "#ff0000"
+        color: '#ff0000'
       - value: 0.4
-        color: "#df0000"
+        color: '#df0000'
       - value: 0.425
-        color: "#af0000"
+        color: '#af0000'
       - value: 0.45
-        color: darkred
+        color: '#8b0000'
+      - value: 0.5
+        color: '#790011'
+      - value: 0.55
+        color: '#690013'
+      - value: 0.6
+        color: '#590013'
+      - value: 0.7
+        color: '#490011'
+      - value: 0.8
+        color: '#39000e'
+      - value: 1
+        color: '#29000b'
+      - value: 1.1
+        color: '#190007'
+      - value: 1.2
+        color: '#000000'
     data_generator: |
       return entity.attributes.prices.map((record, index) => {
         return [record.from, record.price];
@@ -364,61 +489,79 @@ card:
       type: column
       opacity: 1
       color: "#44739e"
-      color_threshold:
-        - value: 0
-          color: rgb(255,255,255)
-        - value: 0.05
-          color: rgb(240,240,255)
-        - value: 0.1
-          color: rgb(225,225,255)
-        - value: 0.11
-          color: rgb(200,200,255)
-        - value: 0.12
-          color: rgb(175,175,255)
-        - value: 0.13
-          color: rgb(150,150,255)
-        - value: 0.14
-          color: rgb(125,125,255)
-        - value: 0.15
-          color: rgb(100,100,255)
-        - value: 0.16
-          color: rgb(75,75,255)
-        - value: 0.17
-          color: rgb(50,50,255)
-        - value: 0.18
-          color: rgb(25,25,225)
-        - value: 0.19
-          color: rgb(0,0,255)
-        - value: 0.2
-          color: "#99ff00"
-        - value: 0.25
-          color: "#6fff00"
-        - value: 0.26
-          color: "#1aff00"
-        - value: 0.27
-          color: "#00ee00"
-        - value: 0.28
-          color: "#00bb00"
-        - value: 0.29
-          color: green
-        - value: 0.3
-          color: "#eaff00"
-        - value: 0.31
-          color: "#ffff00"
-        - value: 0.32
-          color: "#ffc40c"
-        - value: 0.33
-          color: darkorange
-        - value: 0.35
-          color: orangered
-        - value: 0.375
-          color: "#ff0000"
-        - value: 0.4
-          color: "#df0000"
-        - value: 0.425
-          color: "#af0000"
-        - value: 0.45
-          color: darkred
+    color_threshold:
+      - value: 0
+        color: rgb(255,255,255)
+      - value: 0.05
+        color: rgb(240,240,255)
+      - value: 0.1
+        color: rgb(225,225,255)
+      - value: 0.11
+        color: rgb(200,200,255)
+      - value: 0.12
+        color: rgb(175,175,255)
+      - value: 0.13
+        color: rgb(150,150,255)
+      - value: 0.14
+        color: rgb(125,125,255)
+      - value: 0.15
+        color: rgb(100,100,255)
+      - value: 0.16
+        color: rgb(75,75,255)
+      - value: 0.17
+        color: rgb(50,50,255)
+      - value: 0.18
+        color: rgb(25,25,255)
+      - value: 0.19
+        color: rgb(0,0,255)
+      - value: 0.2
+        color: '#aaff66'
+      - value: 0.22
+        color: '#99ff00'
+      - value: 0.25
+        color: '#6fff00'
+      - value: 0.26
+        color: '#1aff00'
+      - value: 0.27
+        color: '#00ee00'
+      - value: 0.28
+        color: '#00bb00'
+      - value: 0.29
+        color: green
+      - value: 0.3
+        color: '#eaff00'
+      - value: 0.31
+        color: '#ffff00'
+      - value: 0.32
+        color: '#ffc40c'
+      - value: 0.33
+        color: darkorange
+      - value: 0.35
+        color: orangered
+      - value: 0.375
+        color: '#ff0000'
+      - value: 0.4
+        color: '#df0000'
+      - value: 0.425
+        color: '#af0000'
+      - value: 0.45
+        color: '#8b0000'
+      - value: 0.5
+        color: '#790011'
+      - value: 0.55
+        color: '#690013'
+      - value: 0.6
+        color: '#590013'
+      - value: 0.7
+        color: '#490011'
+      - value: 0.8
+        color: '#39000e'
+      - value: 1
+        color: '#29000b'
+      - value: 1.1
+        color: '#190007'
+      - value: 1.2
+        color: '#000000'
       data_generator: |
         const tomorrowPrices = entity.attributes.tomorrow_prices;
         return tomorrowPrices

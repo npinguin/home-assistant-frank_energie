@@ -2,6 +2,52 @@
 
 This page describes how and when the Frank Energie integration retrieves and updates data.
 
+## API Rate Limits
+
+When the client reports `RateLimitException`, the affected resource records
+its cooldown. Required requests that cannot use currently valid cached data
+cause a temporary coordinator failure; the last successful data is retained,
+but affected entities become unavailable until recovery. Current-price data
+can remain available from cache only when the cached intervals cover the
+current time for the contracted energy types. A throttle on optional tomorrow
+prices or contract-resolution metadata does not make today's prices unavailable.
+
+Invoice requests use an independent coordinator with the configured statistics
+polling interval. A failed invoice request keeps its last successful result
+but makes invoice-derived sensors unavailable without affecting usage, monthly
+totals, or prices. An actual empty invoice response remains valid data.
+
+If the API provides a retry delay, automatic polling waits for at least that
+delay and does not run faster than its normal polling interval. Manual refreshes,
+entry reloads, and setup retries also respect an active server deadline. Other
+resources and config entries keep their own schedules. Authentication cooldowns
+are shared by the affected entry's authenticated polls, without discarding
+tokens or requesting new credentials.
+
+Without a retry hint, normal polling applies; the integration does not guess a
+provider quota or immediately retry a failed request. A zero delay permits the
+next explicit attempt and does not accelerate automatic polling. Cooldowns are
+in memory and survive entry reloads within the running Home Assistant process.
+
+## Previous-day price history
+
+On upgrade, legacy price caches without explicit site and connection identity
+fields cannot establish ownership and are ignored. If the first live response
+lacks the previous-hour interval, that sensor remains temporarily unavailable.
+Explicit null identities in a compatible public cache remain valid.
+
+The price coordinator retains available Amsterdam-local previous-day intervals
+when promoting tomorrow's prices and when refreshing today's prices. New
+compatible intervals replace overlapping cached intervals; retained historical
+intervals keep their original resolution. This preserves the previous-hour
+and previous-quarter-hour sensors through midnight, including a compatible
+resolution transition. History older than yesterday is pruned when merging
+prices. If an interval is only partially superseded during a resolution
+change, do not manufacture smaller intervals from the older price; uncovered
+previous-hour sensor data remains unavailable until valid intervals arrive.
+Missing historical data leaves these sensors unavailable; the coordinator
+does not fetch additional history solely for these sensors.
+
 ## Electricity Prices
 
 Electricity prices are retrieved from the Frank Energie API and updated automatically throughout the day.
@@ -48,6 +94,8 @@ Important notes:
 - Tomorrow's prices may appear at any point within or after the publication window.
 - The integration automatically retries when prices are not yet available.
 - Cached prices remain available while waiting.
+- The **tomorrow** cache has distinct publication horizons: electricity must cover the entire Amsterdam-local day (00:00–24:00), while gas is published only **from 00:00 through 06:00 local time**. Gas prices beyond 06:00 tomorrow are **not required** and should not trigger retries. All required intervals must be contiguous and non-overlapping. This is checked using the actual start/end timestamps (not entry counts), including spring/autumn DST changes; the gas window can contain 5, 6 or 7 elapsed hours.
+- A partial tomorrow response remains cached, but the coordinator keeps retrying the missing intervals at the next eligible refresh. It only records a successful `last_fetch_tomorrow` when the complete day is validated.
 
 When tomorrow's prices become available, the integration fires the following Home Assistant event:
 
@@ -83,6 +131,32 @@ Polling becomes more aggressive during important periods such as:
 - Smart battery updates.
 
 Outside these periods, the integration reduces API load by using less frequent updates.
+
+## Monthly Costs and Meter-Reading Freshness
+
+The authenticated MonthSummary sensors use the most recent cost amounts
+reported by Frank Energie. A numeric zero is a valid reported amount; an
+absent or malformed amount is unknown rather than a fabricated zero.
+
+A returned `last_meter_reading_date` is the **last day processed by the
+provider**, not the time the API request completed. It may legitimately lag
+the current date. `meter_reading_day_completeness` describes that **one
+reading day** (from 0 to 1), not the entire month; incomplete readings do
+not suppress valid costs. The existing `Last update` attribute is retained.
+The UTC `source_updated_at` attribute identifies the last successful,
+non-null MonthSummary retrieval when available.
+
+If the provider temporarily returns no new MonthSummary, an earlier
+verified monthly estimate remains in memory for the same configuration entry
+and delivery site. The original `source_updated_at` is preserved until
+a new summary is successfully received. A month change alone does not
+invalidate the previous estimate; this continuity does not turn it into a
+newly verified bill or indicate the estimate's billing period.
+
+No billing `period` is inferred from the meter-reading cutoff. The
+statistics coordinator does not persist MonthSummary across a restart,
+so a fresh process without a provider response cannot recreate an older
+estimate. No additional API calls are made.
 
 ## Authenticated Data
 

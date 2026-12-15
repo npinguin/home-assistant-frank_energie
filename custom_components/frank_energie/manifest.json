@@ -1,6 +1,8 @@
 {
     "domain": "frank_energie",
     "name": "Frank Energie",
+    "after_dependencies": ["recorder"],
+    "categories": ["energy.energy_prices"],
     "codeowners": [
         "@HiDiHo01",
         "@Veldkornet"
@@ -14,9 +16,8 @@
         "frank_energie",
         "python_frank_energie"
     ],
-    "quality_scale": "platinum",
     "requirements": [
-        "python-frank-energie==2026.9.20"
+        "python-frank-energie==2026.11.23"
     ],
-    "version": "2026.9.20"
+    "version": "2026.11.14"
 }

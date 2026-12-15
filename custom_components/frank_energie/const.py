@@ -3,7 +3,7 @@ Constants used in the Frank Energie integration.
 """
 
 # const.py
-# date 2026.9.20
+# date 2026.11.14
 
 import logging
 from dataclasses import dataclass
@@ -33,7 +33,9 @@ _LOGGER: logging.Logger = logging.getLogger(__name__)
 
 # --- Domain Information ---
 DOMAIN: Final[str] = "frank_energie"
-VERSION: Final[str] = "2026.9.20"
+VERSION: Final[str] = "2026.11.14"
+CONFIG_ENTRY_VERSION: Final[int] = 2
+CONFIG_ENTRY_MINOR_VERSION: Final[int] = 1
 ATTRIBUTION: Final[str] = "Data provided by Frank Energie"
 UNIQUE_ID: Final[str] = "frank_energie"
 TIMEZONE_AMSTERDAM: Final[str] = "Europe/Amsterdam"
@@ -54,6 +56,7 @@ WHATSAPP_NL: Final[str] = "+31649163884"
 # --- Component Metadata ---
 ICON: Final[str] = "mdi:currency-eur"
 ICON_CLOCK_OUTLINE: Final[str] = "mdi:clock-outline"
+ICON_TRANSMISSION_TOWER: Final[str] = "mdi:transmission-tower"
 COMPONENT_TITLE: Final[str] = "Frank Energie"
 MANUFACTURER_FRANK_ENERGIE: Final[str] = "Frank Energie"
 
@@ -70,6 +73,7 @@ CONF_NETWORK_CHARGES: Final[str] = "network_charges"
 CONF_EXPORT_ELECTRICITY_FEE: Final[str] = "export_electricity_fee"
 CONF_INTERVAL_SETTINGS: Final[str] = "interval_settings"
 CONF_INTERVAL_STATISTICS: Final[str] = "interval_statistics"
+CONF_INSIGHT_PERIOD: Final[str] = "insight_period"
 CONF_INTERVAL_BATTERIES: Final[str] = "interval_batteries"
 CONF_INTERVAL_BATTERY_SESSIONS: Final[str] = "interval_battery_sessions"
 CONF_INTERVAL_CHARGERS: Final[str] = "interval_chargers"
@@ -157,9 +161,51 @@ SMART_BATTERY_STATUSES: Final[tuple[str, ...]] = (
     "unknown",
 )
 
+# Observed ``activityStatus`` / ``status`` values of a smart battery summary.
+# Unrecognised provider values reach the sensor as "unknown".
+SMART_BATTERY_ACTIVITY_STATUSES: Final[tuple[str, ...]] = (
+    "charging",
+    "discharging",
+    "standby",
+    "unknown",
+)
+SMART_BATTERY_CONNECTION_STATUSES: Final[tuple[str, ...]] = (
+    "connected",
+    "no_recent_data",
+    "unknown",
+)
+# Only "not_enrolled" has been observed; "enrolled" and "active" are inferred
+# from the Frank Energie app's translation keys.
+SMART_BATTERY_GRID_CONGESTION_STATUSES: Final[tuple[str, ...]] = (
+    "not_enrolled",
+    "enrolled",
+    "active",
+    "unknown",
+)
+
+# Selectable modes when the library cannot report a battery's own options.
 BATTERY_MODE_OPTIONS: Final[list[str]] = [
     "self_consumption_mix",
     "trading",
+]
+
+# The Frank Energie app treats each pair of modes alike: both trading modes show
+# the trading strategy, both self-consumption modes the threshold price.
+BATTERY_TRADING_MODES: Final[frozenset[str]] = frozenset(
+    {"imbalance_trading", "trading"}
+)
+BATTERY_SELF_CONSUMPTION_MODES: Final[frozenset[str]] = frozenset(
+    {"self_consumption", "self_consumption_mix"}
+)
+
+# Every battery mode the API can report (GraphQL ``SmartBatteryMode``).
+BATTERY_MODE_STATES: Final[list[str]] = [
+    "congestion",
+    "imbalance_trading",
+    "self_consumption",
+    "self_consumption_mix",
+    "trading",
+    "unknown",
 ]
 
 BATTERY_STRATEGY_OPTIONS: Final[list[str]] = [
@@ -184,6 +230,7 @@ POWER_DELIVERY_STATES: Final[tuple[str, ...]] = (
     "plugged_in_stopped",
     "plugged_in_initializing",
     "plugged_in_complete",
+    "plugged_in_fault",
     "unknown",
     "error",
 )
@@ -193,19 +240,29 @@ DATA_CONTRACT_PRICE_RESOLUTION_STATE: Final[str] = "contract_price_resolution_st
 DATA_ELECTRICITY: Final[str] = "electricity"
 DATA_GAS: Final[str] = "gas"
 DATA_MONTH_SUMMARY: Final[str] = "month_summary"
+DATA_MONTH_SUMMARY_FETCHED_AT: Final[str] = "month_summary_fetched_at"
+DATA_MONTH_INSIGHTS: Final[str] = "month_insights"
+DATA_MONTH_INSIGHTS_PERIOD: Final[str] = "month_insights_period"
+DATA_MONTH_INSIGHTS_FETCHED_AT: Final[str] = "month_insights_fetched_at"
 DATA_INVOICES: Final[str] = "invoices"
 DATA_USAGE: Final[str] = "usage"
+DATA_INSIGHT_USAGE: Final[str] = "insight_usage"
+DATA_INSIGHT_PERIOD: Final[str] = "insight_period"
 DATA_USER: Final[str] = "user"
 DATA_USER_SITES: Final[str] = "user_sites"
 DATA_DELIVERY_SITE: Final[str] = "delivery_site"
 DATA_BATTERIES: Final[str] = "smart_batteries"
 DATA_BATTERY_DETAILS: Final[str] = "smart_battery_details"
 DATA_BATTERY_SESSIONS: Final[str] = "smart_battery_sessions"
+DATA_BATTERY_SETTINGS: Final[str] = "smart_battery_settings"
+DATA_BATTERY_STEERING_STATES: Final[str] = "smart_battery_steering_states"
+DATA_BATTERY_STATUS_HISTORY: Final[str] = "smart_battery_status_history"
 DATA_ENODE_CHARGERS: Final[str] = "enode_chargers"
 DATA_ENODE_VEHICLES: Final[str] = "enode_vehicles"
 DATA_PV_SYSTEMS: Final[str] = "smart_pv_systems"
 DATA_PV_SUMMARY: Final[str] = "smart_pv_summary"
 DATA_USER_SMART_FEED_IN: Final[str] = "user_smart_feed_in"
+DATA_USER_SMART_FEED_IN_FETCHED: Final[str] = "user_smart_feed_in_fetched"
 DATA_TOKEN_EXPIRES_AT: Final[str] = "auth_token_expires_at"
 DATA_REFRESH_TOKEN_EXPIRES_AT: Final[str] = "refresh_token_expires_at"
 
@@ -236,6 +293,7 @@ SERVICE_NAME_ELEC_PRICES: Final[str] = "Electricityprices"
 SERVICE_NAME_COSTS: Final[str] = "Costs"
 SERVICE_NAME_USAGE: Final[str] = "Usage"
 SERVICE_NAME_USER: Final[str] = "User"
+SERVICE_NAME_SMART_HVAC: Final[str] = "Smart Heating"
 SERVICE_NAME_SETTINGS: Final[str] = "Settings"
 SERVICE_NAME_ACTIVE_DELIVERY_SITE: Final[str] = "Active_Delivery_Site"
 SERVICE_NAME_ELEC_CONN: Final[str] = "Electricity connection"
