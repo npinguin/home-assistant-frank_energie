@@ -1930,6 +1930,7 @@ def _monthly_finance_descriptions() -> tuple[FrankEnergieEntityDescription, ...]
                 FrankEnergieEntityDescription(
                     key=f"finance_{period}_{metric}",
                     translation_key=f"finance_{period}_{metric}",
+                    icon="mdi:currency-eur" if unit == CURRENCY_EURO else "mdi:counter",
                     authenticated=True,
                     service_name=SERVICE_NAME_COSTS,
                     is_gas=metric.startswith("gas_"),
@@ -1953,6 +1954,7 @@ def _monthly_finance_descriptions() -> tuple[FrankEnergieEntityDescription, ...]
             FrankEnergieEntityDescription(
                 key=f"finance_{period}_readiness",
                 translation_key=f"finance_{period}_readiness",
+                icon="mdi:clipboard-check-outline",
                 authenticated=True,
                 service_name=SERVICE_NAME_COSTS,
                 device_class=SensorDeviceClass.ENUM,
@@ -1978,7 +1980,9 @@ def _monthly_finance_descriptions() -> tuple[FrankEnergieEntityDescription, ...]
 FINANCE_SENSOR_TYPES = _monthly_finance_descriptions()
 
 
-def _current_price_provenance(data: FrankEnergieData, segment: str) -> dict[str, object]:
+def _current_price_provenance(
+    data: FrankEnergieData, segment: str
+) -> dict[str, object]:
     """Identify the observed current price's origin and complete-day coverage."""
     series = data.get(segment)
     price = (
@@ -1988,8 +1992,10 @@ def _current_price_provenance(data: FrankEnergieData, segment: str) -> dict[str,
     )
     origin = "unavailable"
     if price is not None:
-        origin = data.get(DATA_PRICE_ORIGINS, {}).get(segment, {}).get(
-            (price.date_from, price.date_till), "cached_unverified"
+        origin = (
+            data.get(DATA_PRICE_ORIGINS, {})
+            .get(segment, {})
+            .get((price.date_from, price.date_till), "cached_unverified")
         )
         today = dt_util.utcnow().astimezone(ZoneInfo(TIMEZONE_AMSTERDAM)).date()
         if not prices_covering_window(series, *price_date_window(today)):
@@ -3003,8 +3009,12 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
         service_name=SERVICE_NAME_GAS_PRICES,
-        value_fn=partial(_tomorrow_gas_average, field="market_price_including_tax_and_markup"),
-        attr_fn=partial(_tomorrow_gas_attributes, field="market_price_including_tax_and_markup"),
+        value_fn=partial(
+            _tomorrow_gas_average, field="market_price_including_tax_and_markup"
+        ),
+        attr_fn=partial(
+            _tomorrow_gas_attributes, field="market_price_including_tax_and_markup"
+        ),
     ),
     FrankEnergieEntityDescription(
         key="gas_today_avg_all_in",
@@ -3053,9 +3063,7 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
             if (price := _tomorrow_gas_extreme(data, maximum=False))
             else None
         ),
-        attr_fn=partial(
-            _tomorrow_gas_extreme_attributes, maximum=False
-        ),
+        attr_fn=partial(_tomorrow_gas_extreme_attributes, maximum=False),
     ),
     FrankEnergieEntityDescription(
         key="gas_tomorrow_max",
@@ -3070,9 +3078,7 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
             if (price := _tomorrow_gas_extreme(data, maximum=True))
             else None
         ),
-        attr_fn=partial(
-            _tomorrow_gas_extreme_attributes, maximum=True
-        ),
+        attr_fn=partial(_tomorrow_gas_extreme_attributes, maximum=True),
     ),
     FrankEnergieEntityDescription(
         key="gas_market_upcoming",

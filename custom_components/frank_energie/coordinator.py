@@ -5061,7 +5061,9 @@ class FrankEnergieStatisticsCoordinator(FrankEnergieCoordinator):
             insights=insights,
             retrieved_at=fetched_at,
             gas_expected=None if contracts is None else "GAS" in contracts,
-            electricity_expected=None if contracts is None else "ELECTRICITY" in contracts,
+            electricity_expected=None
+            if contracts is None
+            else "ELECTRICITY" in contracts,
         )
 
     async def _restore_finance_periods(

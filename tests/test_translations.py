@@ -495,9 +495,7 @@ def test_no_unused_or_missing_translation_keys() -> None:
         )
         == 7
     )
-    finance_keys = {
-        description.translation_key for description in FINANCE_SENSOR_TYPES
-    }
+    finance_keys = {description.translation_key for description in FINANCE_SENSOR_TYPES}
     assert len(finance_keys) == 25
     # Verify that all translation keys in strings.json are used in the codebase
     all_used_entity_keys = (

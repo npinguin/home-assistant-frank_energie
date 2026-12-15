@@ -143,9 +143,10 @@ def test_finance_preserves_zero_sign_and_missing_gas(gas_excluded: bool) -> None
     assert finance_reading(snapshot, "gas_costs")[0] is None
     assert finance_reading(snapshot, "actual_total")[0] is None
     assert finance_period_readiness(snapshot) == "gas_missing"
-    assert finance_attributes(snapshot, "electricity_costs")[
-        "raw_field_presence_verified"
-    ] is True
+    assert (
+        finance_attributes(snapshot, "electricity_costs")["raw_field_presence_verified"]
+        is True
+    )
     assert len(FINANCE_SENSOR_TYPES) == 25
 
 

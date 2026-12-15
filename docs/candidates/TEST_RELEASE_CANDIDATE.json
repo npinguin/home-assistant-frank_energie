@@ -1,4 +1,5 @@
 {
   "version": "2026.12.15b3",
-  "scope": "Internal Belgian recovery: meter segments, price continuity and provenance, gas coverage, finance compatibility and bounded diagnostics"
+  "scope": "Internal Belgian recovery: meter segments, price continuity and provenance, gas coverage, finance compatibility and bounded diagnostics",
+  "qualification_revision": 2
 }
