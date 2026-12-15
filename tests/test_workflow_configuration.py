@@ -156,12 +156,9 @@ def test_pages_deployment_builds_jekyll_and_zensical_together() -> None:
                     assert len(matching_steps) == 1
                     assert matching_steps[0].get("if") == pages_owner
                 for step in build_steps:
-                    if (
-                        str(step.get("uses", "")).startswith(
-                            "actions/jekyll-build-pages@"
-                        )
-                        or "zensical build --clean" in str(step.get("run", ""))
-                    ):
+                    if str(step.get("uses", "")).startswith(
+                        "actions/jekyll-build-pages@"
+                    ) or "zensical build --clean" in str(step.get("run", "")):
                         assert "if" not in step
                 assert job_name == "deploy"
                 assert job.get("if") == (
