@@ -1965,6 +1965,67 @@ async def _register_sensor_and_get_state(
     return state.state if state else None
 
 
+@pytest.mark.parametrize(
+    ("key", "raw_value", "expected"),
+    [
+        ("propositionType", "DYNAMIC", "dynamic"),
+        ("propositionType", "MODEL", "model"),
+        ("propositionType", None, "unknown"),
+        ("propositionType", "UNRECOGNIZED", "unknown"),
+        ("meterType", "SLM", "slm"),
+        ("meterType", "SMR3", "smr3"),
+        ("meterType", "SMR1", "smr1"),
+        ("meterType", None, "unknown"),
+        ("meterType", "UNRECOGNIZED", "unknown"),
+    ],
+)
+async def test_user_enum_sensor_passes_ha_validation(
+    hass: HomeAssistant, key: str, raw_value: str | None, expected: str
+) -> None:
+    """Register known Belgian and Dutch codes and safely handle future codes."""
+    from unittest.mock import MagicMock
+
+    from python_frank_energie.models import Connection
+
+    from custom_components.frank_energie.sensor import (
+        FrankEnergieSensor,
+        SENSOR_TYPES,
+    )
+
+    description = next(item for item in SENSOR_TYPES if item.key == key)
+    coordinator = MagicMock()
+    coordinator.last_update_success = True
+    coordinator.data = {
+        const.DATA_USER_SITES: SimpleNamespace(propositionType=raw_value),
+        const.DATA_USER: SimpleNamespace(
+            connections=[Connection.from_dict({"meterType": raw_value})]
+        ),
+    }
+
+    state = await _register_sensor_and_get_state(
+        hass, lambda entry: FrankEnergieSensor(coordinator, description, entry)
+    )
+
+    assert state == expected
+
+
+def test_user_enum_options_match_all_translations() -> None:
+    """Require every published user enum option to have a localized state."""
+    import json
+
+    from custom_components.frank_energie.sensor import SENSOR_TYPES
+
+    root = Path(__file__).parents[1] / "custom_components" / "frank_energie"
+    for path in (root / "strings.json", *sorted((root / "translations").glob("*.json"))):
+        translations = json.loads(path.read_text(encoding="utf-8"))
+        for key in ("propositionType", "meterType"):
+            description = next(item for item in SENSOR_TYPES if item.key == key)
+            states = translations["entity"]["sensor"][description.translation_key][
+                "state"
+            ]
+            assert set(states) == set(description.options), path.name
+
+
 async def _pv_steering_status_state(
     hass: HomeAssistant, coordinator_data: dict[str, object]
 ) -> str | None:

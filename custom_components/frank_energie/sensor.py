@@ -1862,6 +1862,18 @@ def _month_insights_descriptions() -> tuple[FrankEnergieEntityDescription, ...]:
     )
 
 
+_USER_PROPOSITION_TYPES = ("dynamic", "model")
+_USER_METER_TYPES = ("slm", "smr1", "smr3")
+
+
+def _known_user_enum(value: object, options: tuple[str, ...]) -> str | None:
+    """Return a known provider code, leaving absent or unsupported values unknown."""
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower()
+    return normalized if normalized in options else None
+
+
 SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
     *_month_insights_descriptions(),
     FrankEnergieEntityDescription(
@@ -3751,14 +3763,13 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         key="propositionType",
         translation_key="proposition_type",
         device_class=SensorDeviceClass.ENUM,
-        options=["dynamic"],
+        options=list(_USER_PROPOSITION_TYPES),
         icon="mdi:file-document-check",
         authenticated=True,
         service_name=SERVICE_NAME_USER,
-        value_fn=lambda data: (
-            data[DATA_USER_SITES].propositionType.lower()
-            if data[DATA_USER_SITES] and data[DATA_USER_SITES].propositionType
-            else None
+        value_fn=lambda data: _known_user_enum(
+            getattr(data.get(DATA_USER_SITES), "propositionType", None),
+            _USER_PROPOSITION_TYPES,
         ),
     ),
     FrankEnergieEntityDescription(
@@ -3945,21 +3956,22 @@ SENSOR_TYPES: tuple[FrankEnergieEntityDescription, ...] = (
         key="meterType",
         translation_key="meter_type",
         device_class=SensorDeviceClass.ENUM,
-        options=["slm"],
+        options=list(_USER_METER_TYPES),
         icon="mdi:meter-electric",
         authenticated=True,
         service_name=SERVICE_NAME_USER,
-        value_fn=lambda data: (
+        value_fn=lambda data: _known_user_enum(
             next(
                 (
-                    connection["meterType"].lower()
+                    connection["meterType"]
                     for connection in data[DATA_USER].connections
                     if connection.get("meterType")
                 ),
                 None,
             )
-            if data[DATA_USER] and data[DATA_USER].connections
-            else None
+            if data.get(DATA_USER) and data[DATA_USER].connections
+            else None,
+            _USER_METER_TYPES,
         ),
     ),
     FrankEnergieEntityDescription(
